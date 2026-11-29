@@ -4,7 +4,10 @@ handle
 - lazy imports (PEP 810)
 """
 
-from xonsh.parsers.v313 import Parser as ThreeThirteenParser
+# v313 is skipped by mypy as a whole, so it does not see the class there
+from xonsh.parsers.v313 import (  # type: ignore[attr-defined]
+    Parser as ThreeThirteenParser,
+)
 
 
 class Parser(ThreeThirteenParser):
