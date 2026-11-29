@@ -26,6 +26,7 @@ from xonsh.parsers.tokenize import (
     INDENT,
     IOREDIRECT1,
     IOREDIRECT2,
+    LAZY,
     LESS,
     MATCH,
     NAME,
@@ -122,6 +123,8 @@ def token_map():
     tm[CASE] = "CASE"
     # python 3.12 (PEP 695) soft keyword
     tm[TYPE] = "TYPE"
+    # python 3.15 (PEP 810) soft keyword
+    tm[LAZY] = "LAZY"
     return tm
 
 
@@ -145,7 +148,7 @@ def handle_name(state, token):
     if state["pymode"][-1][0]:
         if needs_whitespace and not has_whitespace:
             pass
-        elif token.string in kwmod.kwlist + ["match", "case", "type"]:
+        elif token.string in kwmod.kwlist + ["match", "case", "type", "lazy"]:
             typ = token.string.upper()
         yield _new_token(typ, token.string, token.start)
     else:
