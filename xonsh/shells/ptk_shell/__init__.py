@@ -62,6 +62,7 @@ from xonsh.shells.ptk_shell.formatter import PTKPromptFormatter
 from xonsh.shells.ptk_shell.history import PromptToolkitHistory, _cust_history_matches
 from xonsh.shells.ptk_shell.input_hook import PTKInputHook
 from xonsh.shells.ptk_shell.key_bindings import load_xonsh_bindings
+from xonsh.shells.ptk_shell.soft_wrap import enable_soft_wrap
 from xonsh.style_tools import DEFAULT_STYLE_DICT, _TokenType, partial_color_tokenize
 from xonsh.tools import carriage_return, print_exception, print_warning
 
@@ -249,6 +250,7 @@ class PromptToolkitShell(BaseShell):
             default_clipboard = InMemoryClipboard()
         ptk_args.setdefault("clipboard", default_clipboard)
         self.prompter: PromptSession = PromptSession(**ptk_args)
+        enable_soft_wrap(self.prompter.app)
 
         self.prompt_formatter = PTKPromptFormatter(self)
         self.pt_completer = PromptToolkitCompleter(self.completer, self.ctx, self)
