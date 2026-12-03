@@ -97,7 +97,13 @@ jobs:
           #   them to actually run on this matrix)
           # - git: needed by tests/api/test_os.xsh and a few integration tests
           # - gmake: GNU make for the one @skip_if_no_make integration test
+          #
+          # `pkg upgrade` first: `pkg install` upgrades python312 to the repo
+          # version but leaves libraries preinstalled in the VM image (expat)
+          # at their old version, and the new pyexpat then fails to load
+          # (Undefined symbol "XML_GetCurrentLineNumber64").
           prepare: |
+            pkg upgrade -y
             pkg install -y \
               python312 \
               py312-pip \
