@@ -37,7 +37,7 @@ jobs:
 
       # Pushing needs the auth token, which forks and pull_request events
       # don't have. They still build, they just don't populate the cache.
-      - uses: cachix/cachix-action@38b082610b782e7e93e209c35fd730d399dee866 # v17
+      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         if: github.repository == 'xonsh/xonsh' && github.event_name != 'pull_request'
         with:
           name: xonsh
