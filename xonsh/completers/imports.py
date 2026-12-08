@@ -198,6 +198,12 @@ def complete_import(context: CompletionContext):
     prefix = command.prefix
     args = command.args
 
+    if keyword == "lazy" and arg_index > 1:
+        # PEP 810: ``lazy import x`` / ``lazy from x import y``
+        args = args[1:]
+        keyword = args[0].value
+        arg_index -= 1
+
     if arg_index == 1 and keyword == "from":
         # completing module to import
         return complete_module(prefix)

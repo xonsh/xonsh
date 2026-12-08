@@ -106,6 +106,10 @@ def test_complete_python_ctx():
         ("from pathlib import PurePa", {"PurePath"}),
         ("from pathlib import PosixPath,PurePa", {"PurePath"}),
         ("from pathlib import PosixPath PurePa", {"PurePath"}),
+        ("lazy import pathli", {"pathlib"}),
+        ("lazy from pathli", {"pathlib"}),
+        ("lazy from x ", {"import"}),
+        ("lazy from pathlib import PurePa", {"PurePath"}),
     ],
 )
 @pytest.mark.flaky(reruns=2, reruns_delay=2)

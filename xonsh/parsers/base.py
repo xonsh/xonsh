@@ -664,6 +664,7 @@ class BaseParser:
             "match",
             "case",
             "type",
+            "lazy",
         ]
         for rule in tok_rules:
             self._tok_rule(rule)
@@ -1073,6 +1074,7 @@ class BaseParser:
              | match_tok
              | case_tok
              | type_tok
+             | lazy_tok
         """
         p[0] = p[1]
 
