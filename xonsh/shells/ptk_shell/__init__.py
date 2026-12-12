@@ -47,7 +47,7 @@ from prompt_toolkit.key_binding.key_bindings import merge_key_bindings
 from prompt_toolkit.shortcuts import CompleteStyle
 from prompt_toolkit.shortcuts import print_formatted_text as ptk_print
 from prompt_toolkit.shortcuts.prompt import PromptSession
-from prompt_toolkit.styles import Style, merge_styles
+from prompt_toolkit.styles import DynamicStyle, Style, merge_styles
 from prompt_toolkit.styles.pygments import pygments_token_to_classname
 
 from xonsh.built_ins import XSH
@@ -294,7 +294,23 @@ class PromptToolkitShell(BaseShell):
             yield "lexer", PygmentsLexer(pyghooks.XonshLexer)
 
         events.on_timingprobe.fire(name="on_pre_prompt_style")
-        yield "style", self.get_prompt_style()
+        if HAS_PYGMENTS and XSH.env["ENABLE_ASYNC_PROMPT"]:
+            # Async prompts reuse one style across redraws. Tokenization can
+            # register new colors after the initial style has been built.
+            count = len(self.styler.styles)
+            style = self.get_prompt_style()
+
+            def current_style():
+                nonlocal count, style
+                size = len(self.styler.styles)
+                if size != count:
+                    style = self.get_prompt_style()
+                    count = size
+                return style
+
+            yield "style", DynamicStyle(current_style)
+        else:
+            yield "style", self.get_prompt_style()
         events.on_timingprobe.fire(name="on_post_prompt_style")
 
     def get_prompt_style(self):

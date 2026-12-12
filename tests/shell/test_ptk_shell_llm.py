@@ -413,3 +413,23 @@ def test_input_hook_reuses_one_session(input_hook, fake_session, xession):
     input_hook.restore()
     input_hook.prompt("c: ")
     assert len(fake_session.instances) == 2  # a fresh, empty history
+
+
+def test_async_prompt_registers_new_hex_colors(ptk_shell, xession):
+    """A new hex color may first appear after the async style is installed."""
+    from types import SimpleNamespace
+
+    _, _, shell = ptk_shell
+    xession.shell = SimpleNamespace(shell=shell, shell_type="prompt_toolkit")
+    xession.env.update(ENABLE_ASYNC_PROMPT=True, COLOR_INPUT=True)
+    style = dict(shell.get_lazy_ptk_kwargs())["style"]
+    for color in ("35A4D9", "AA44EE"):
+        previous = style.invalidation_hash()
+        xession.env["PROMPT"] = f"{{#{color}}}hello"
+        tokens = shell._get_prompt_tokens("PROMPT", "message")
+        style_str, _ = tokens[0]
+        assert style.get_attrs_for_style_str(style_str).color == color
+        assert style.invalidation_hash() != previous
+        current = style.invalidation_hash()
+        shell._get_prompt_tokens("PROMPT", "message")
+        assert style.invalidation_hash() == current
