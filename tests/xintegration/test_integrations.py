@@ -1426,7 +1426,7 @@ def test_raise_subproc_error_with_show_traceback(monkeypatch, interactive):
     )
     assert ret != 0
     assert re.match(
-        "ls:.*No such file or directory\nsubprocess.CalledProcessError: Command '\\['ls', 'nofile'\\]' returned non-zero exit status .*",
+        "ls:.*No such file or directory\nsubprocess.CalledProcessError: Command '?\\['ls', 'nofile'\\]'? returned non-zero exit status .*",
         out,
         re.MULTILINE | re.DOTALL,
     )
@@ -1438,7 +1438,7 @@ def test_raise_subproc_error_with_show_traceback(monkeypatch, interactive):
     )
     assert ret != 0
     assert re.match(
-        "ls.*No such file or directory.*Traceback .*\nsubprocess.CalledProcessError: Command '\\['ls', 'nofile'\\]' returned non-zero exit status .*",
+        "ls.*No such file or directory.*Traceback .*\nsubprocess.CalledProcessError: Command '?\\['ls', 'nofile'\\]'? returned non-zero exit status .*",
         out,
         re.MULTILINE | re.DOTALL,
     )
