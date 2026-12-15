@@ -94,7 +94,8 @@ Color Names
 * ``#HEX``: A ``#`` before a len-3 or len-6 hex code will use that
   hex color, or the nearest approximation that that is supported by
   the shell and terminal.  For example, ``#fff`` and ``#fafad2`` are
-  both valid.
+  both valid. Hex colors also work in prompt fields that finish
+  after the first render with ``$ENABLE_ASYNC_PROMPT`` enabled.
 * ``BACKGROUND_`` may be added to the beginning of a color name or hex
   color to set a background color.  For example, ``BACKGROUND_INTENSE_RED``
   and ``BACKGROUND_#123456`` can both be used.
