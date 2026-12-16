@@ -227,6 +227,55 @@ STDOUT_DISPATCHER = FileThreadDispatcher(default=sys.stdout)
 STDERR_DISPATCHER = FileThreadDispatcher(default=sys.stderr)
 
 
+class _DispatchStdStreams:
+    """Points ``sys.stdout`` and ``sys.stderr`` at the dispatchers while any proxy
+    thread runs.
+
+    The swap is process-wide, so it is counted: the first thread in saves the
+    streams and the last one out restores them. A save and restore in each thread
+    would let a thread that ends first put the real streams back under one that is
+    still running, whose output would then skip its pipe.
+
+    Every thread in still puts the dispatchers in place: something else may have
+    replaced them while the count was above zero. The interactive shell does so
+    with its Tee for each command, also while a thread from an earlier command
+    (e.g. one left running after Ctrl+C) still runs.
+    """
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._users = 0
+        self._saved = (None, None)
+
+    def __enter__(self):
+        with self._lock:
+            if self._users == 0:
+                self._saved = (sys.stdout, sys.stderr)
+            sys.stdout, sys.stderr = STDOUT_DISPATCHER, STDERR_DISPATCHER
+            self._users += 1
+
+    def streams(self):
+        """The process's own ``(stdout, stderr)``: those saved while the
+        dispatchers stand in for them."""
+        with self._lock:
+            return self._saved if self._users else (sys.stdout, sys.stderr)
+
+    def __exit__(self, *exc):
+        with self._lock:
+            self._users -= 1
+            if self._users == 0:
+                out, err = self._saved
+                self._saved = (None, None)
+                # Leave alone a stream that someone else has replaced meanwhile.
+                if sys.stdout is STDOUT_DISPATCHER:
+                    sys.stdout = out
+                if sys.stderr is STDERR_DISPATCHER:
+                    sys.stderr = err
+
+
+DISPATCH_STD_STREAMS = _DispatchStdStreams()
+
+
 def parse_proxy_return(r, stdout, stderr):
     """Proxies may return a variety of outputs. This handles them generally.
 
@@ -429,13 +478,19 @@ class ProcProxyThread(threading.Thread):
             )
         else:
             sp_stdin = sys.stdin
+        # The process's streams, not the dispatchers that another proxy thread
+        # may have put in their place.
+        std_out, std_err = DISPATCH_STD_STREAMS.streams()
+        # The wrappers opened here: the only handles this thread closes.
+        owned_handles = []
         # stdout
         if self.c2pwrite != -1:
             sp_stdout = io.TextIOWrapper(
                 open(self.c2pwrite, "wb", -1, closefd=False), encoding=enc, errors=err
             )
+            owned_handles.append(sp_stdout)
         else:
-            sp_stdout = sys.stdout
+            sp_stdout = std_out
         # stderr
         if self.errwrite == self.c2pwrite:
             sp_stderr = sp_stdout
@@ -443,8 +498,9 @@ class ProcProxyThread(threading.Thread):
             sp_stderr = io.TextIOWrapper(
                 open(self.errwrite, "wb", -1, closefd=False), encoding=enc, errors=err
             )
+            owned_handles.append(sp_stderr)
         else:
-            sp_stderr = sys.stderr
+            sp_stderr = std_err
         # run the function itself
         try:
             alias_stack = XSH.env.get("__ALIAS_STACK", "")
@@ -455,8 +511,7 @@ class ProcProxyThread(threading.Thread):
             with (
                 STDOUT_DISPATCHER.register(sp_stdout),
                 STDERR_DISPATCHER.register(sp_stderr),
-                xt.redirect_stdout(STDOUT_DISPATCHER),
-                xt.redirect_stderr(STDERR_DISPATCHER),
+                DISPATCH_STD_STREAMS,
                 XSH.env.swap(self.env, overlay=alias_env, __ALIAS_STACK=alias_stack),
             ):
                 r = run_with_partial_args(
@@ -505,8 +560,8 @@ class ProcProxyThread(threading.Thread):
             if not last_in_pipeline:
                 # Close wrappers before closing raw fds to avoid
                 # "Bad file descriptor" on finalization in Python 3.14+.
-                safe_fdclose(sp_stdout)
-                safe_fdclose(sp_stderr)
+                for handle in owned_handles:
+                    safe_fdclose(handle)
                 # Close write ends via PipeChannel to signal EOF to downstream
                 for ch in spec.pipe_channels:
                     ch.close_writer()
@@ -516,7 +571,7 @@ class ProcProxyThread(threading.Thread):
                     self._stderr_pipe.close_writer()
                 return
             # clean up
-            for handle in (sp_stdout, sp_stderr):
+            for handle in owned_handles:
                 safe_fdclose(handle, cache=self._closed_handle_cache)
             # Close write ends via PipeChannel to signal EOF to readers
             for ch in spec.pipe_channels:

@@ -1,7 +1,9 @@
+import contextlib
 import io
 import os
 import signal
 import sys
+import threading
 from unittest.mock import patch
 
 import pytest
@@ -318,3 +320,104 @@ def test_proxy_restore_sigbreak_without_frame_sets_returncode(monkeypatch):
     assert (signal.SIGBREAK, signal.default_int_handler) in calls
     assert inst.old_break_handler is None
     assert inst.returncode == 1
+
+
+# ── Overlapping proxy threads ────────────────────────────────────────────
+
+
+@pytest.mark.skipif(ON_WINDOWS, reason="uses tr")
+@pytest.mark.timeout(30)
+def test_stage_that_outlives_the_previous_one_writes_to_its_pipe(xonsh_session):
+    """``first | second | tr``: ``second`` starts before ``first`` ends and
+    prints after it. The end of ``first`` must not give ``sys.stdout`` back to
+    the process (``second``'s line would skip ``tr``), nor close a stream that
+    ``first`` did not open (``second`` would never end).
+    """
+    first_started = threading.Event()
+    second_started = threading.Event()
+    first_thread = []
+
+    def _first(args, stdin, stdout, stderr):
+        first_thread.append(threading.current_thread())
+        first_started.set()
+        second_started.wait(5)
+
+    def _second(args):
+        second_started.set()
+        assert first_started.wait(5)
+        first_thread[0].join(5)
+        print("second")
+
+    xonsh_session.aliases["first"] = _first
+    xonsh_session.aliases["second"] = _second
+    out = xonsh_session.execer.eval("$(first | second | tr a-z A-Z)")
+    assert out == "SECOND"
+
+
+@pytest.mark.timeout(30)
+def test_stage_that_outlives_the_previous_one_writes_to_its_stderr_pipe(
+    xonsh_session,
+):
+    """``first | second``: ``second`` starts before ``first`` ends and writes to
+    ``sys.stderr`` after it. ``!()`` must capture that line, and once the
+    pipeline is over the process has its own streams back.
+    """
+    first_started = threading.Event()
+    second_started = threading.Event()
+    first_thread = []
+
+    def _first(args, stdin, stdout, stderr):
+        first_thread.append(threading.current_thread())
+        first_started.set()
+        second_started.wait(5)
+
+    def _second(args):
+        second_started.set()
+        assert first_started.wait(5)
+        first_thread[0].join(5)
+        print("second", file=sys.stderr)
+
+    xonsh_session.aliases["first"] = _first
+    xonsh_session.aliases["second"] = _second
+    process_stdout, process_stderr = sys.stdout, sys.stderr
+    pipeline = xonsh_session.execer.eval("!(first | second)")
+    pipeline.end()
+    assert pipeline.err == "second\n"
+    assert sys.stdout is process_stdout
+    assert sys.stderr is process_stderr
+
+
+@pytest.mark.timeout(30)
+def test_alias_writes_to_its_pipe_after_sys_stdout_is_replaced_under_a_running_one(
+    xonsh_session,
+):
+    """The interactive shell puts its Tee in ``sys.stdout`` for every command,
+    also while a callable alias thread from an earlier command (one left running
+    after Ctrl+C, a background job) still runs. A new alias must still write to
+    its own pipe.
+    """
+    started = threading.Event()
+    release = threading.Event()
+
+    def _lingering(args):
+        started.set()
+        release.wait(10)
+
+    def _hello(args):
+        print("hello")
+
+    xonsh_session.aliases["lingering"] = _lingering
+    xonsh_session.aliases["hello"] = _hello
+    process_stdout = sys.stdout
+    lingering = xonsh_session.execer.eval("!(lingering)")
+    try:
+        assert started.wait(5)
+        tee = io.StringIO()  # stands in for the shell's per-command Tee
+        with contextlib.redirect_stdout(tee):
+            out = xonsh_session.execer.eval("$(hello)")
+    finally:
+        release.set()
+        lingering.end()
+    assert out == "hello"
+    assert tee.getvalue() == ""
+    assert sys.stdout is process_stdout
