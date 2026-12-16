@@ -332,15 +332,18 @@ def test_stage_that_outlives_the_previous_one_writes_to_its_pipe(xonsh_session):
     the process (``second``'s line would skip ``tr``), nor close a stream that
     ``first`` did not open (``second`` would never end).
     """
+    first_started = threading.Event()
     second_started = threading.Event()
     first_thread = []
 
     def _first(args, stdin, stdout, stderr):
         first_thread.append(threading.current_thread())
+        first_started.set()
         second_started.wait(5)
 
     def _second(args):
         second_started.set()
+        assert first_started.wait(5)
         first_thread[0].join(5)
         print("second")
 
