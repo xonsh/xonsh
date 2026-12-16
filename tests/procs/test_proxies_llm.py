@@ -1,3 +1,4 @@
+import contextlib
 import io
 import os
 import signal
@@ -351,3 +352,39 @@ def test_stage_that_outlives_the_previous_one_writes_to_its_pipe(xonsh_session):
     xonsh_session.aliases["second"] = _second
     out = xonsh_session.execer.eval("$(first | second | tr a-z A-Z)")
     assert out == "SECOND"
+
+
+@pytest.mark.timeout(30)
+def test_alias_writes_to_its_pipe_after_sys_stdout_is_replaced_under_a_running_one(
+    xonsh_session,
+):
+    """The interactive shell puts its Tee in ``sys.stdout`` for every command,
+    also while a callable alias thread from an earlier command (one left running
+    after Ctrl+C, a background job) still runs. A new alias must still write to
+    its own pipe.
+    """
+    started = threading.Event()
+    release = threading.Event()
+
+    def _lingering(args):
+        started.set()
+        release.wait(10)
+
+    def _hello(args):
+        print("hello")
+
+    xonsh_session.aliases["lingering"] = _lingering
+    xonsh_session.aliases["hello"] = _hello
+    process_stdout = sys.stdout
+    lingering = xonsh_session.execer.eval("!(lingering)")
+    try:
+        assert started.wait(5)
+        tee = io.StringIO()  # stands in for the shell's per-command Tee
+        with contextlib.redirect_stdout(tee):
+            out = xonsh_session.execer.eval("$(hello)")
+    finally:
+        release.set()
+        lingering.end()
+    assert out == "hello"
+    assert tee.getvalue() == ""
+    assert sys.stdout is process_stdout

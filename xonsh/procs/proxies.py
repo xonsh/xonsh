@@ -235,6 +235,11 @@ class _DispatchStdStreams:
     streams and the last one out restores them. A save and restore in each thread
     would let a thread that ends first put the real streams back under one that is
     still running, whose output would then skip its pipe.
+
+    Every thread in still puts the dispatchers in place: something else may have
+    replaced them while the count was above zero. The interactive shell does so
+    with its Tee for each command, also while a thread from an earlier command
+    (e.g. one left running after Ctrl+C) still runs.
     """
 
     def __init__(self):
@@ -246,7 +251,7 @@ class _DispatchStdStreams:
         with self._lock:
             if self._users == 0:
                 self._saved = (sys.stdout, sys.stderr)
-                sys.stdout, sys.stderr = STDOUT_DISPATCHER, STDERR_DISPATCHER
+            sys.stdout, sys.stderr = STDOUT_DISPATCHER, STDERR_DISPATCHER
             self._users += 1
 
     def streams(self):
