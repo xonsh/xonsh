@@ -481,11 +481,14 @@ class ProcProxyThread(threading.Thread):
         # The process's streams, not the dispatchers that another proxy thread
         # may have put in their place.
         std_out, std_err = DISPATCH_STD_STREAMS.streams()
+        # The wrappers opened here: the only handles this thread closes.
+        owned_handles = []
         # stdout
         if self.c2pwrite != -1:
             sp_stdout = io.TextIOWrapper(
                 open(self.c2pwrite, "wb", -1, closefd=False), encoding=enc, errors=err
             )
+            owned_handles.append(sp_stdout)
         else:
             sp_stdout = std_out
         # stderr
@@ -495,6 +498,7 @@ class ProcProxyThread(threading.Thread):
             sp_stderr = io.TextIOWrapper(
                 open(self.errwrite, "wb", -1, closefd=False), encoding=enc, errors=err
             )
+            owned_handles.append(sp_stderr)
         else:
             sp_stderr = std_err
         # run the function itself
@@ -552,15 +556,11 @@ class ProcProxyThread(threading.Thread):
         safe_flush(sp_stdout)
         safe_flush(sp_stderr)
         self.returncode = parse_proxy_return(r, sp_stdout, sp_stderr)
-        # Close only the wrappers made here, never the process's streams.
-        owned = [
-            h for h in (sp_stdout, sp_stderr) if h is not std_out and h is not std_err
-        ]
         try:
             if not last_in_pipeline:
                 # Close wrappers before closing raw fds to avoid
                 # "Bad file descriptor" on finalization in Python 3.14+.
-                for handle in owned:
+                for handle in owned_handles:
                     safe_fdclose(handle)
                 # Close write ends via PipeChannel to signal EOF to downstream
                 for ch in spec.pipe_channels:
@@ -571,7 +571,7 @@ class ProcProxyThread(threading.Thread):
                     self._stderr_pipe.close_writer()
                 return
             # clean up
-            for handle in owned:
+            for handle in owned_handles:
                 safe_fdclose(handle, cache=self._closed_handle_cache)
             # Close write ends via PipeChannel to signal EOF to readers
             for ch in spec.pipe_channels:

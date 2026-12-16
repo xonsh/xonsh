@@ -531,8 +531,7 @@ class CommandPipeline:
             b = self.stderr_prefix + b
         if self.stderr_postfix:
             b += self.stderr_postfix
-        # Use STDERR_DISPATCHER.handle for per-thread stderr (same race fix
-        # as tee_stdout — see comment there).
+        # Use STDERR_DISPATCHER.handle directly to get the per-thread stderr.
         from xonsh.procs.proxies import STDERR_DISPATCHER
 
         if STDERR_DISPATCHER.available:
