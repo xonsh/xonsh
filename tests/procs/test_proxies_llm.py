@@ -2,6 +2,7 @@ import io
 import os
 import signal
 import sys
+import threading
 from unittest.mock import patch
 
 import pytest
@@ -318,3 +319,32 @@ def test_proxy_restore_sigbreak_without_frame_sets_returncode(monkeypatch):
     assert (signal.SIGBREAK, signal.default_int_handler) in calls
     assert inst.old_break_handler is None
     assert inst.returncode == 1
+
+
+# ── Overlapping proxy threads ────────────────────────────────────────────
+
+
+@pytest.mark.skipif(ON_WINDOWS, reason="uses tr")
+@pytest.mark.timeout(30)
+def test_stage_that_outlives_the_previous_one_writes_to_its_pipe(xonsh_session):
+    """``first | second | tr``: ``second`` starts before ``first`` ends and
+    prints after it. The end of ``first`` must not give ``sys.stdout`` back to
+    the process (``second``'s line would skip ``tr``), nor close a stream that
+    ``first`` did not open (``second`` would never end).
+    """
+    second_started = threading.Event()
+    first_thread = []
+
+    def _first(args, stdin, stdout, stderr):
+        first_thread.append(threading.current_thread())
+        second_started.wait(5)
+
+    def _second(args):
+        second_started.set()
+        first_thread[0].join(5)
+        print("second")
+
+    xonsh_session.aliases["first"] = _first
+    xonsh_session.aliases["second"] = _second
+    out = xonsh_session.execer.eval("$(first | second | tr a-z A-Z)")
+    assert out == "SECOND"

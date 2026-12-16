@@ -475,9 +475,6 @@ class CommandPipeline:
         if stream and not self.spec.stdout:
             stream = False
         # Use STDOUT_DISPATCHER.handle directly to get the per-thread stdout.
-        # sys.stdout is set globally by redirect_stdout(STDOUT_DISPATCHER) in
-        # ProcProxyThread.run(), but another thread may restore sys.stdout
-        # before this thread finishes, causing output to leak to the terminal.
         from xonsh.procs.proxies import STDOUT_DISPATCHER
 
         if STDOUT_DISPATCHER.available:
