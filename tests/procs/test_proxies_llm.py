@@ -355,6 +355,39 @@ def test_stage_that_outlives_the_previous_one_writes_to_its_pipe(xonsh_session):
 
 
 @pytest.mark.timeout(30)
+def test_stage_that_outlives_the_previous_one_writes_to_its_stderr_pipe(
+    xonsh_session,
+):
+    """``first | second``: ``second`` starts before ``first`` ends and writes to
+    ``sys.stderr`` after it. ``!()`` must capture that line, and once the
+    pipeline is over the process has its own streams back.
+    """
+    first_started = threading.Event()
+    second_started = threading.Event()
+    first_thread = []
+
+    def _first(args, stdin, stdout, stderr):
+        first_thread.append(threading.current_thread())
+        first_started.set()
+        second_started.wait(5)
+
+    def _second(args):
+        second_started.set()
+        assert first_started.wait(5)
+        first_thread[0].join(5)
+        print("second", file=sys.stderr)
+
+    xonsh_session.aliases["first"] = _first
+    xonsh_session.aliases["second"] = _second
+    process_stdout, process_stderr = sys.stdout, sys.stderr
+    pipeline = xonsh_session.execer.eval("!(first | second)")
+    pipeline.end()
+    assert pipeline.err == "second\n"
+    assert sys.stdout is process_stdout
+    assert sys.stderr is process_stderr
+
+
+@pytest.mark.timeout(30)
 def test_alias_writes_to_its_pipe_after_sys_stdout_is_replaced_under_a_running_one(
     xonsh_session,
 ):
