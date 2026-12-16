@@ -183,12 +183,27 @@ class CommandPipeline:
 
         background = self.spec.background
         pipeline_group = None
-        if xp.ON_POSIX and not xt.on_main_thread():
+        if xp.ON_POSIX and (
+            not xt.on_main_thread()
+            or (self.captured == "object" and XSH.env.get("__RETURN_COMMAND_ACTIVE"))
+        ):
             # If we are inside a ProcProxyThread, then run commands in the same
             # process group as xonsh. This fixes case 2 of issue #4277, where
             # the terminal is given to a command inside the ProcProxyThread,
             # taking the terminal away from the `less` command, causing `less`
             # to stop.
+            # A captured="object" pipeline ("!(...)") never takes the
+            # terminal (see below), so one nested inside a @return_command
+            # alias body must also stay in xonsh's process group: the body
+            # runs on the main thread while the outer command is being
+            # resolved, so the shell is not reading the terminal, and a
+            # child that reads it (e.g. fzf) would otherwise land in a
+            # background process group, be stopped with SIGTTIN, and the
+            # capture would come back empty (#6687).
+            # A top-level "!(...)" deliberately keeps the old behaviour:
+            # the live pipeline object is returned at once and the shell
+            # goes back to reading the terminal, so a tty-reading child
+            # would race readline for input instead.
             pipeline_group = os.getpgid(0)
         for i, spec in enumerate(specs):
             for mod in spec.decorators:

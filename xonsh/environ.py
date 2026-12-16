@@ -2516,6 +2516,19 @@ class Env(cabc.MutableMapping):
             doc="",
             is_configurable=False,
         )
+        # ``__RETURN_COMMAND_ACTIVE`` is set (via ``Env.swap``) while a
+        # @return_command alias body runs on the main thread during alias
+        # resolution. ``CommandPipeline`` reads it to decide the process
+        # group of a nested ``!(...)`` pipeline (#6687). Registered here
+        # with ``detype=None`` so it never reaches a child process.
+        self._vars["__RETURN_COMMAND_ACTIVE"] = Var(
+            validate=always_true,
+            convert=None,
+            detype=None,
+            default=DefaultNotGiven,
+            doc="",
+            is_configurable=False,
+        )
 
         if len(args) == 0 and len(kwargs) == 0:
             args = (os_environ,)

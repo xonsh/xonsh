@@ -1,6 +1,10 @@
 """LLM-generated tests for ``xonsh.procs.pipelines``."""
 
+import os
+import sys
+
 from xonsh.procs.pipelines import CommandPipeline
+from xonsh.procs.specs import run_subproc
 from xonsh.pytest.tools import skip_if_on_windows
 
 
@@ -83,3 +87,44 @@ def test_returncode_poll_failure_trace(xonsh_session, monkeypatch, capsys):
     monkeypatch.setitem(xonsh_session.env, "XONSH_SUBPROC_TRACE", 1)
     assert pipeline.returncode is None
     assert "simulated poll failure" in capsys.readouterr().err
+
+
+@skip_if_on_windows
+def test_captured_object_pipeline_in_return_command_shares_shell_process_group(
+    xonsh_session,
+):
+    """A ``!(...)`` nested inside a @return_command alias body must run in
+    xonsh's process group (#6687).
+
+    The body runs on the main thread while the outer command is being
+    resolved, and a captured="object" pipeline never takes the terminal,
+    so a child that reads the terminal (e.g. fzf) would otherwise land
+    in a background process group, be stopped with SIGTTIN, and the
+    capture would come back empty.
+    """
+    xonsh_session.env["XONSH_INTERACTIVE"] = True
+    child = [sys.executable, "-c", "import os; print(os.getpgid(0))"]
+
+    @xonsh_session.aliases.register("wakka")
+    @xonsh_session.aliases.return_command
+    def _wakka(args):
+        cp = run_subproc([child], captured="object")
+        return ["echo", cp.out.strip()]
+
+    assert run_subproc([["wakka"]], captured="stdout").strip() == str(os.getpgid(0))
+
+
+@skip_if_on_windows
+def test_captured_object_pipeline_at_top_level_keeps_own_process_group(
+    xonsh_session,
+):
+    """A top-level ``!(...)`` keeps the previous behaviour: the child
+    runs in its own process group. The shell returns to the prompt as
+    soon as the live pipeline object is created, so a tty-reading child
+    would race readline for input instead of owning the terminal.
+    """
+    xonsh_session.env["XONSH_INTERACTIVE"] = True
+    child = [sys.executable, "-c", "import os; print(os.getpgid(0))"]
+    cp = run_subproc([child], captured="object")
+    assert cp.out.strip() == str(cp.proc.pid)
+    assert cp.out.strip() != str(os.getpgid(0))

@@ -452,7 +452,7 @@ class Aliases(cabc.MutableMapping):
             # alias must return a dict with an ``"env"`` key.
             kwarg_env: dict = {}
             try:
-                with XSH.env.swap(overlay=kwarg_env):
+                with XSH.env.swap(overlay=kwarg_env, __RETURN_COMMAND_ACTIVE=True):
                     value = value(acc_args, decorators=decorators, env=kwarg_env)
                 acc_args = []
             except Exception as e:
@@ -521,7 +521,7 @@ class Aliases(cabc.MutableMapping):
         if callable(val) and getattr(val, "return_what", "result") == "command":
             kwarg_env: dict = {}
             try:
-                with XSH.env.swap(overlay=kwarg_env):
+                with XSH.env.swap(overlay=kwarg_env, __RETURN_COMMAND_ACTIVE=True):
                     val = val(args, decorators=decorators, env=kwarg_env)
                 args = []
             except Exception as e:
