@@ -252,13 +252,17 @@ def test_bash_completer_empty_prefix():
             3,
             False,
         ),
-        # date --u  ->  date --utc
-        # Skipped on BSD: BSD `date` doesn't accept GNU long options like
-        # --utc, so the platform's bash-completion offers nothing here.
+        # date --rfc-e  ->  date --rfc-email
+        # The option must be spelled the same in GNU coreutils and in
+        # uutils (the default `date` since Ubuntu 25.10): bash-completion
+        # parses `date --help`, and uutils lists `-u` as `--universal`
+        # (`--utc` is only an alias), so `--u` is ambiguous across them.
+        # Skipped on BSD: BSD `date` doesn't accept GNU long options, so
+        # the platform's bash-completion offers nothing here.
         pytest.param(
-            CommandContext(args=(CommandArg("date"),), arg_index=1, prefix="--u"),
-            {"--utc"},
-            3,
+            CommandContext(args=(CommandArg("date"),), arg_index=1, prefix="--rfc-e"),
+            {"--rfc-email"},
+            7,
             True,
             marks=skip_if_on_bsd,
         ),

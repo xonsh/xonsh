@@ -287,7 +287,9 @@ class Shell:
         shell_type = Shell.shell_type_aliases.get(shell_type, shell_type)
         if shell_type == "best" or shell_type is None:
             shell_type = best_shell_type()
-        elif env and env.get("TERM", "") == "dumb":
+        elif env and env.get("TERM", "") == "dumb" and shell_type != "none":
+            # "none" is set explicitly for non-interactive runs (-c, script,
+            # stdin): they need no interactive shell whatever the terminal.
             shell_type = "dumb"
         elif shell_type == "random":
             shell_type = simple_random_choice(("readline", "prompt_toolkit"))

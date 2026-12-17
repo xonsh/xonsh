@@ -48,7 +48,7 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - name: Install dependencies
@@ -83,7 +83,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Test in FreeBSD VM
-        uses: vmactions/freebsd-vm@c46abacb49f09938ca4e1702d15d836285d694cc # v1.5.9
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         with:
           release: "15.0"
           usesh: true
@@ -97,7 +97,13 @@ jobs:
           #   them to actually run on this matrix)
           # - git: needed by tests/api/test_os.xsh and a few integration tests
           # - gmake: GNU make for the one @skip_if_no_make integration test
+          #
+          # `pkg upgrade` first: `pkg install` upgrades python312 to the repo
+          # version but leaves libraries preinstalled in the VM image (expat)
+          # at their old version, and the new pyexpat then fails to load
+          # (Undefined symbol "XML_GetCurrentLineNumber64").
           prepare: |
+            pkg upgrade -y
             pkg install -y \
               python312 \
               py312-pip \
