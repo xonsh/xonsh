@@ -17,7 +17,7 @@ import xonsh.lib.lazyimps as xli
 import xonsh.platform as xp
 import xonsh.procs.jobs as xj
 import xonsh.tools as xt
-from xonsh.built_ins import XSH
+from xonsh.built_ins import XSH, _check_subproc_helper_raise, _last_subproc_pipeline
 from xonsh.procs.executables import (
     get_possible_names,
     is_file,
@@ -1357,7 +1357,7 @@ def _shell_set_title(cmds):
             XSH.shell.settitle()
 
 
-def run_subproc(cmds, captured=False, envs=None, in_boolop=False):
+def run_subproc(cmds, captured=False, envs=None, in_boolop=False, check=False):
     """Runs a subprocess, in its many forms. This takes a list of 'commands,'
     which may be a list of command line arguments or a string, representing
     a special connecting character.  For example::
@@ -1374,6 +1374,12 @@ def run_subproc(cmds, captured=False, envs=None, in_boolop=False):
     pipeline is a direct operand of a ``&&``/``||`` chain.  Each spec
     receives ``spec.in_boolop`` so downstream consumers can act on it
     (e.g. let a non-zero return short-circuit instead of raising).
+
+    ``check=True`` raises ``CalledProcessError`` when the pipeline fails
+    and the session settings ask the ``$()``, ``@$()`` and ``$[]`` helpers
+    to raise (see ``xonsh.built_ins._check_subproc_helper_raise``).  The
+    check reads the pipeline this call ran, not ``XSH.lastcmd``: another
+    thread may have replaced that with a command of its own.
     """
 
     # ``exit N`` only sets ``XSH.exit``; raise SystemExit on either side of
@@ -1390,11 +1396,13 @@ def run_subproc(cmds, captured=False, envs=None, in_boolop=False):
         _flatten_cmd_redirects(cmd) if isinstance(cmd, list) else cmd for cmd in cmds
     ]
     _shell_set_title(cmds)
-    result = _run_specs(specs, cmds)
+    result, cp = _run_specs(specs, cmds)
 
     if XSH.exit is not None:
         raise SystemExit(XSH.exit)
 
+    if check:
+        _check_subproc_helper_raise(in_boolop, cp)
     return result
 
 
@@ -1422,6 +1430,7 @@ def _run_command_pipeline(specs, cmds):
 
 
 def _run_specs(specs, cmds):
+    """Run the specs as one pipeline and return ``(result, pipeline)``."""
     cp = _run_command_pipeline(specs, cmds)
     XSH.last = XSH.lastcmd = XSH.interface.lastcmd = cp
     proc, captured, background = (
@@ -1437,17 +1446,23 @@ def _run_specs(specs, cmds):
     """
     resume_process(proc)
 
-    if captured == "object":
-        return cp
-    elif captured == "hiddenobject":
-        if not background:
+    try:
+        if captured == "object":
+            result = cp
+        elif captured == "hiddenobject":
+            if not background:
+                cp.end()
+            result = cp
+        elif background:
+            result = None
+        elif captured == "stdout":
             cp.end()
-        return cp
-    elif background:
-        return
-    elif captured == "stdout":
-        cp.end()
-        return cp.output
-    else:
-        cp.end()
-        return
+            result = cp.output
+        else:
+            cp.end()
+            result = None
+    finally:
+        # Set after cp.end(): an unthreaded alias runs inside it, and the
+        # commands that alias runs must not stay recorded as the last ones.
+        _last_subproc_pipeline.set(cp)
+    return result, cp
