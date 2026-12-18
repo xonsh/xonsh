@@ -22,7 +22,9 @@ import uuid
 import warnings
 from ast import AST
 from collections.abc import Iterator
+from contextvars import ContextVar
 from operator import attrgetter as _attrgetter
+from typing import TYPE_CHECKING
 
 from xonsh.debug import XonshDebug
 from xonsh.lib.inspectors import Inspector
@@ -37,7 +39,18 @@ from xonsh.tools import (
     print_color,
 )
 
+if TYPE_CHECKING:
+    from xonsh.procs.pipelines import CommandPipeline
+
 INSPECTOR = Inspector()
+
+# The pipeline that ran last in this context (thread or asyncio task).
+# ``subproc_check_boolop`` falls back to it when a helper returned plain
+# output.  ``XSH.lastcmd`` cannot serve there: it is shared, so a pipeline
+# that another thread starts replaces it.
+_last_subproc_pipeline: ContextVar[CommandPipeline | None] = ContextVar(
+    "_last_subproc_pipeline", default=None
+)
 
 warnings.filterwarnings("once", category=DeprecationWarning)
 
@@ -367,14 +380,15 @@ def pathsearch(func, s, pymode=False, pathobj=False):
 
 
 def _check_subproc_helper_raise(in_boolop, cp):
-    """Raise ``CalledProcessError`` if this invocation's
-    pipeline failed and the active settings say we
-    should raise.
+    """Raise ``CalledProcessError`` if the pipeline *cp* failed and the
+    active settings say we should raise.
 
-    Called by the ``subproc_*`` helpers right after they finish, so
-    that nested calls like ``echo @$(ls nono)`` raise on the inner
-    failure even though the *outer* helper would have succeeded with
-    an empty injection.
+    Called through ``run_subproc(check=True)`` by the ``$()``, ``@$()``
+    and ``$[]`` helpers right after their pipeline ends, so that nested
+    calls like ``echo @$(ls nono)`` raise on the inner failure even
+    though the *outer* helper would have succeeded with an empty
+    injection.  *cp* is the pipeline that call ran: ``XSH.lastcmd`` may
+    already hold a command that another thread started.
 
     Skip conditions:
 
@@ -426,12 +440,9 @@ def subproc_captured_stdout(*cmds, envs=None, in_boolop=False):
 
     import xonsh.procs.specs
 
-    with xonsh.procs.specs._capture_subproc_pipeline() as pipeline:
-        r = xonsh.procs.specs.run_subproc(
-            cmds, captured="stdout", envs=envs, in_boolop=in_boolop
-        )
-    _check_subproc_helper_raise(in_boolop, pipeline[0])
-    return r
+    return xonsh.procs.specs.run_subproc(
+        cmds, captured="stdout", envs=envs, in_boolop=in_boolop, check=True
+    )
 
 
 def subproc_captured_inject(*cmds, envs=None, in_boolop=False):
@@ -442,11 +453,9 @@ def subproc_captured_inject(*cmds, envs=None, in_boolop=False):
     """
     import xonsh.procs.specs
 
-    with xonsh.procs.specs._capture_subproc_pipeline() as pipeline:
-        o = xonsh.procs.specs.run_subproc(
-            cmds, captured="stdout", envs=envs, in_boolop=in_boolop
-        )
-    _check_subproc_helper_raise(in_boolop, pipeline[0])
+    o = xonsh.procs.specs.run_subproc(
+        cmds, captured="stdout", envs=envs, in_boolop=in_boolop, check=True
+    )
     o = o if isinstance(o, list) else o.splitlines()
     toks = []
     for line in o:
@@ -484,12 +493,9 @@ def subproc_uncaptured(*cmds, envs=None, in_boolop=False):
     """
     import xonsh.procs.specs
 
-    with xonsh.procs.specs._capture_subproc_pipeline() as pipeline:
-        r = xonsh.procs.specs.run_subproc(
-            cmds, captured=False, envs=envs, in_boolop=in_boolop
-        )
-    _check_subproc_helper_raise(in_boolop, pipeline[0])
-    return r
+    return xonsh.procs.specs.run_subproc(
+        cmds, captured=False, envs=envs, in_boolop=in_boolop, check=True
+    )
 
 
 def subproc_check_boolop(value):
@@ -545,8 +551,6 @@ def subproc_check_boolop(value):
         # Value isn't a CommandPipeline (e.g. string from $(), None from
         # $[], list from @$()).  Fall back to the most recently
         # completed pipeline in this context to inspect its returncode.
-        from xonsh.procs.specs import _last_subproc_pipeline
-
         last = _last_subproc_pipeline.get()
         if last is None:
             return value
@@ -1201,6 +1205,11 @@ class XonshSession:
                 delattr(builtins, name)
 
     def unload(self):
+        # Forget the last pipeline, or a session loaded later in this thread
+        # can check a statement against the exit status of a command that
+        # ran in this one.
+        self.lastcmd = self._last = self.interface.lastcmd = None
+        _last_subproc_pipeline.set(None)
         if not hasattr(builtins, "__xonsh__"):
             self.builtins_loaded = False
             return

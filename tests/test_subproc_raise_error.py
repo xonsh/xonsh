@@ -206,8 +206,8 @@ def test_captured_stdout_form_raises(xonsh_execer, raise_env):
 
 @skip_if_on_windows
 def test_uncaptured_bracket_form_raises(xonsh_execer, raise_env):
-    """``$[ls nono]`` raises even though the helper returns ``None``;
-    the wrapper falls back to ``XSH.lastcmd`` to read the rc.
+    """``$[ls nono]`` raises even though the helper returns ``None``:
+    the helper checks the pipeline it ran.
     """
     with pytest.raises(CalledProcessError):
         xonsh_execer.exec("$[ls /__nope__]\n")
