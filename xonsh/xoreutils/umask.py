@@ -8,7 +8,7 @@ import xonsh.lib.lazyasd as xl
 
 @xl.lazyobject
 def symbolic_matcher():
-    return re.compile(r"([ugo]*|a)([+-=])([^\s,]*)")
+    return re.compile(r"([ugo]*|a)([-+=])([^\s,]*)")
 
 
 order = "rwx"
