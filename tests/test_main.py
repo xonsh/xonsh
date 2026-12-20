@@ -492,12 +492,25 @@ def test_xonsh_failback(
         failback_checker.append(args[0])
 
     monkeypatch.setattr(os, "execlp", mocked_execlp)
-    monkeypatch.setattr(os.path, "exists", lambda x: True)
-    monkeypatch.setattr(sys, "argv", ["/bin/xonsh", "-i"])  # has to look like real path
+    # Fake only the files the failback reads, so that the rest of the start-up
+    # (rc files, gettext catalogs for argparse) still sees the real ones.
+    shells_file = "/etc/shells"
+    fake_paths = {shells_file, *rc_shells} | ({env_shell} if env_shell else set())
+    real_exists = os.path.exists
+    monkeypatch.setattr(os.path, "exists", lambda x: x in fake_paths or real_exists(x))
+    # has to look like real path; --no-rc keeps the user's rc files out
+    monkeypatch.setattr(sys, "argv", ["/bin/xonsh", "-i", "--no-rc"])
+
+    real_open = builtins.open
 
     @contextmanager
-    def mocked_open(*args):
+    def fake_shells_file():
         yield rc_shells
+
+    def mocked_open(file, *args, **kwargs):
+        if file == shells_file:
+            return fake_shells_file()
+        return real_open(file, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "open", mocked_open)
 
