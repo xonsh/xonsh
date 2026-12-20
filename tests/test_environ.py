@@ -241,7 +241,9 @@ def test_swap_leaves_no_thread_local_entry():
 
 
 def test_swap_of_default_var_does_not_mark_it_set():
-    env = Env()
+    # Explicit contents: Env() alone would load os.environ, where an earlier
+    # test may have left XONSH_SHOW_TRACEBACK.
+    env = Env(VAR="x")
     assert not env.is_manually_set("XONSH_SHOW_TRACEBACK")
     with env.swap(XONSH_SHOW_TRACEBACK=True):
         assert env["XONSH_SHOW_TRACEBACK"] is True
