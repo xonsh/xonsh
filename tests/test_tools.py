@@ -27,10 +27,12 @@ from xonsh.tools import (
     balanced_parens,
     bool_or_int_to_str,
     bool_or_none_to_str,
+    bool_seq_to_csv,
     bool_to_str,
     check_for_partial_string,
     check_quotes,
     columnize,
+    csv_to_bool_seq,
     deprecated,
     dynamic_cwd_tuple_to_str,
     ends_with_colon_token,
@@ -1256,6 +1258,24 @@ def test_to_bool(inp, exp):
 @pytest.mark.parametrize("inp, exp", [(True, "1"), (False, "")])
 def test_bool_to_str(inp, exp):
     assert bool_to_str(inp) == exp
+
+
+@pytest.mark.parametrize(
+    "inp, exp",
+    [
+        ("True,False,True", [True, False, True]),
+        ("0,1,0,1", [False, True, False, True]),
+        ("", []),
+        ("false", [False]),
+    ],
+)
+def test_csv_to_bool_seq(inp, exp):
+    assert csv_to_bool_seq(inp) == exp
+
+
+def test_csv_to_bool_seq_roundtrip():
+    # the inverse of bool_seq_to_csv must give back the same sequence
+    assert csv_to_bool_seq(bool_seq_to_csv([True, False, True])) == [True, False, True]
 
 
 @pytest.mark.parametrize(
