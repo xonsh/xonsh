@@ -490,3 +490,21 @@ def test_symlink_predict_threadable(xession, tmpdir_factory):
     cc = xession.commands_cache
     cc._cmds_cache["bash"] = ("/bin/bash", None)
     assert cc.get_predictor_threadable(str(symlink_path)) == default_predictors["bash"]
+
+
+@skip_if_on_windows
+@pytest.mark.parametrize("target", ["python3.14", "python3.14t", "python2.7"])
+def test_symlink_predict_threadable_versioned_python(xession, tmpdir_factory, target):
+    """A venv's ``python`` links to a versioned interpreter, here outside $PATH.
+    It must get the python predictor, not the result of the binary scan."""
+    temp_dir = Path(tmpdir_factory.mktemp("test_versioned_python"))
+    python_path = temp_dir / target
+    python_path.write_bytes(
+        b"ncurses/libgpm/isatty/tcgetattr/tcsetattr"
+    )  # Bytes that make cc.default_predictor_readbin predict unthreadable
+    symlink_path = temp_dir / "python"
+    os.symlink(python_path, symlink_path)
+    cc = xession.commands_cache
+    assert cc.predict_threadable([str(symlink_path), "-c", "pass"]) is True
+    assert cc.predict_threadable([str(python_path), "-c", "pass"]) is True
+    assert cc.predict_threadable([str(symlink_path)]) is False

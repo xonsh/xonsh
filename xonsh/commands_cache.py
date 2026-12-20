@@ -9,6 +9,7 @@ True) or must be run the foreground (returns False).
 import argparse
 import collections.abc as cabc
 import os
+import re
 
 try:
     import ujson as json
@@ -431,6 +432,12 @@ class CommandsCache(cabc.Mapping):
                 cmd0 = link
         name = self.cached_name(cmd0)
         predictors = self.threadable_predictors
+        if name not in predictors:
+            # A venv's python links to a versioned interpreter (python3.14),
+            # often outside $PATH: use the python3 predictor, not a binary scan.
+            match = re.fullmatch(r"(python\d?)[\d.]*t?", pathbasename(name))
+            if match and match.group(1) in predictors:
+                predictors[name] = predictors[match.group(1)]
         if name not in predictors:
             predictors[name] = self.default_predictor(name, cmd0)
         predictor = predictors[name]
