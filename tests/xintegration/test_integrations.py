@@ -1411,6 +1411,10 @@ def test_aliases_print(case):
 @skip_if_on_windows
 @pytest.mark.parametrize("interactive", [True, False])
 def test_raise_subproc_error_with_show_traceback(monkeypatch, interactive):
+    # The asserts match the English message of ``ls``. LANG too: uutils ls
+    # (Ubuntu's default ls since 25.10) ignores LC_ALL and reads only LANG.
+    monkeypatch.setenv("LC_ALL", "C")
+    monkeypatch.setenv("LANG", "C")
     out, err, ret = run_xonsh(
         "$COLOR_RESULTS=False\n$XONSH_SUBPROC_CMD_RAISE_ERROR=False\n$XONSH_SHOW_TRACEBACK=False\nls nofile",
         interactive=interactive,
