@@ -1990,7 +1990,9 @@ def is_bool_seq(x):
 
 def csv_to_bool_seq(x):
     """Takes a comma-separated string and converts it into a list of bools."""
-    return [to_bool(y) for y in csv_to_set(x)]
+    if not x:
+        return []
+    return [to_bool(y) for y in x.split(",")]
 
 
 def bool_seq_to_csv(x):
