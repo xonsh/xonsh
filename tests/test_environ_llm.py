@@ -465,3 +465,74 @@ def test_swap_of_locale_var_does_not_call_setlocale(setlocale_calls):
     # A global write still sets the process locale.
     env["LC_CTYPE"] = "C"
     assert setlocale_calls != []
+
+
+@pytest.fixture
+def applied():
+    """An env with $APPLIED, whose apply_to_process records its calls."""
+    calls = []
+
+    def apply(val):
+        calls.append(val)
+        return val.upper()
+
+    env = Env()
+    env.register("APPLIED", type="str", default="", apply_to_process=apply)
+    return env, calls
+
+
+def test_apply_to_process_runs_for_shared_value_only(applied):
+    env, calls = applied
+    env["APPLIED"] = "shared"
+    assert calls == ["shared"]
+    # The value stored is the one apply_to_process returns.
+    assert env["APPLIED"] == "SHARED"
+    calls.clear()
+    with env.swap(APPLIED="scoped"):
+        assert env["APPLIED"] == "scoped"
+        # An assignment while the thread swaps the key sets the thread's value.
+        env["APPLIED"] = "assigned"
+        assert env["APPLIED"] == "assigned"
+    assert calls == []
+    assert env["APPLIED"] == "SHARED"
+
+
+def test_assignment_during_swap_does_not_write_os_environ(fake_os_environ):
+    env = Env(FOO="global")
+    env["UPDATE_OS_ENVIRON"] = True
+    with env.swap(FOO="scoped"):
+        env["FOO"] = "assigned"
+        del env["FOO"]
+        assert fake_os_environ["FOO"] == "global"
+    assert env["FOO"] == "global"
+
+
+def test_swap_of_xonsh_debug_leaves_execer_alone(monkeypatch):
+    from types import SimpleNamespace
+
+    from xonsh.built_ins import XSH
+
+    execer = SimpleNamespace(debug_level=0)
+    monkeypatch.setattr(XSH, "execer", execer)
+    env = Env()
+    with env.swap(XONSH_DEBUG="1"):
+        assert env["XONSH_DEBUG"] == 1
+        assert execer.debug_level == 0
+    env["XONSH_DEBUG"] = "2"
+    assert execer.debug_level == 2
+
+
+def test_in_place_edit_of_swapped_env_path_does_not_write_os_environ(
+    xession, fake_os_environ
+):
+    env = xession.env
+    env["PATH"] = ["/global"]
+    env["UPDATE_OS_ENVIRON"] = True
+    assert fake_os_environ["PATH"] == "/global"
+    with env.swap(PATH=["/scoped"]):
+        env["PATH"].append("/added")
+        assert env["PATH"] == ["/scoped", "/added"]
+        assert fake_os_environ["PATH"] == "/global"
+    assert env["PATH"] == ["/global"]
+    env["PATH"].append("/added")
+    assert fake_os_environ["PATH"] == os.pathsep.join(["/global", "/added"])
