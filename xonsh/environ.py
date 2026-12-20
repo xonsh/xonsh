@@ -2775,19 +2775,21 @@ class Env(cabc.MutableMapping):
         return varname in self._d
 
     def _capture_for_swap(self, key, local):
-        """Capture `key`'s pre-swap state so the outer scope can be
-        restored on exit. We probe the thread-local layer directly
+        """Capture `key`'s pre-swap state in the thread-local layer so it
+        can be restored on exit. We probe the thread-local layer directly
         instead of going through ``get`` so that a DELETE_VAR mask
         survives a nested ``swap`` that overrides the same key with
         a value — otherwise the mask would be silently dropped when
         the inner ``swap`` exits.
+
+        A key absent from the thread-local layer is captured as
+        ``NotImplemented`` so that exit removes the local entry instead
+        of pinning the global (or default, or overlay) value in it, which
+        would shadow later global writes in this thread.
         """
         if key in local:
             return local[key]
-        try:
-            return self[key]
-        except KeyError:
-            return NotImplemented
+        return NotImplemented
 
     @contextlib.contextmanager
     def swap(self, other=None, overlay=None, **kwargs):
