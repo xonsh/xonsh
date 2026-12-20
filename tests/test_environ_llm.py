@@ -395,3 +395,73 @@ def test_get_stringified_missing_key_returns_default():
     env = Env()
     assert env.get_stringified("NO_SUCH") == ""
     assert env.get_stringified("NO_SUCH", None) is None
+
+
+# ── swap: per-thread writes stay out of process-wide state ────────────
+
+
+@pytest.fixture
+def fake_os_environ(monkeypatch):
+    """Stand-in for ``os.environ`` as ``xonsh.environ`` sees it."""
+    fake = {}
+    monkeypatch.setattr("xonsh.environ.os_environ", fake)
+    return fake
+
+
+def test_swap_does_not_write_os_environ(fake_os_environ):
+    env = Env(FOO="global")
+    env["UPDATE_OS_ENVIRON"] = True
+    assert fake_os_environ["FOO"] == "global"
+    with env.swap(FOO="scoped", NEW="scoped"):
+        assert env["FOO"] == "scoped"
+        assert env.detype()["NEW"] == "scoped"
+        assert fake_os_environ["FOO"] == "global"
+        assert "NEW" not in fake_os_environ
+    assert fake_os_environ["FOO"] == "global"
+    # Global writes still reach os.environ.
+    env["FOO"] = "changed"
+    assert fake_os_environ["FOO"] == "changed"
+    del env["FOO"]
+    assert "FOO" not in fake_os_environ
+
+
+def test_swap_exit_leaves_os_environ_alone(fake_os_environ):
+    # Leaving the swap of a key the env doesn't have deletes the
+    # thread-local entry: it must not delete the process-wide variable.
+    env = Env()
+    env["UPDATE_OS_ENVIRON"] = True
+    fake_os_environ["EXT"] = "outside"
+    with env.swap(EXT="scoped"):
+        assert fake_os_environ["EXT"] == "outside"
+    assert "EXT" not in env
+    assert fake_os_environ["EXT"] == "outside"
+
+
+@pytest.fixture
+def setlocale_calls(monkeypatch):
+    """Record the calls that would change the locale, without changing it."""
+    import locale
+
+    calls = []
+    query = locale.setlocale
+
+    def fake_setlocale(category, value=None):
+        if value is None:
+            return query(category)
+        calls.append((category, value))
+        return value
+
+    monkeypatch.setattr(locale, "setlocale", fake_setlocale)
+    return calls
+
+
+def test_swap_of_locale_var_does_not_call_setlocale(setlocale_calls):
+    env = Env()
+    setlocale_calls.clear()  # Env() sets the locale vars it inherits
+    with env.swap(LC_CTYPE="C"):
+        assert env["LC_CTYPE"] == "C"
+        assert env.detype()["LC_CTYPE"] == "C"
+    assert setlocale_calls == []
+    # A global write still sets the process locale.
+    env["LC_CTYPE"] = "C"
+    assert setlocale_calls != []

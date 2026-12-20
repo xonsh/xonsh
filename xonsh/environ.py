@@ -2931,6 +2931,10 @@ class Env(cabc.MutableMapping):
         validator = self.get_validator(key)
         converter = self.get_converter(key)
         detyper = self.get_detyper(key)
+        if thread_local and key in LOCALE_CATS:
+            # The locale converter calls ``setlocale``, which is process-wide.
+            # A per-thread value only reaches the subprocesses' environment.
+            converter = ensure_string
         if not validator(val):
             try:
                 val = converter(val)
@@ -2956,7 +2960,8 @@ class Env(cabc.MutableMapping):
         else:
             self._d[key] = val
         self._detyped = None
-        if self.get("UPDATE_OS_ENVIRON"):
+        # os_environ is process-wide: per-thread values stay out of it.
+        if not thread_local and self.get("UPDATE_OS_ENVIRON"):
             if self._orig_env is None:
                 try:
                     self.replace_env()
@@ -2997,7 +3002,7 @@ class Env(cabc.MutableMapping):
             else:
                 del self._d[key]
             self._detyped = None
-            if self.get("UPDATE_OS_ENVIRON") and key in os_environ:
+            if not thread_local and self.get("UPDATE_OS_ENVIRON") and key in os_environ:
                 del os_environ[key]
         elif key not in self._vars:
             e = "Unknown environment variable: ${}"
