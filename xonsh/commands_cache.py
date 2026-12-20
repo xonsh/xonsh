@@ -9,6 +9,7 @@ True) or must be run the foreground (returns False).
 import argparse
 import collections.abc as cabc
 import os
+import re
 
 try:
     import ujson as json
@@ -432,6 +433,8 @@ class CommandsCache(cabc.Mapping):
         name = self.cached_name(cmd0)
         predictors = self.threadable_predictors
         if name not in predictors:
+            name = _versioned_python_name(name, predictors)
+        if name not in predictors:
             predictors[name] = self.default_predictor(name, cmd0)
         predictor = predictors[name]
         return predictor
@@ -560,6 +563,25 @@ def SHELL_PREDICTOR_PARSER():
     p.add_argument("-c", nargs="?", default=None)
     p.add_argument("filename", nargs="?", default=None)
     return p
+
+
+@lazyobject
+def VERSIONED_PYTHON_RE():
+    return re.compile(r"(python\d?)(?:\.\d+)*t?")
+
+
+def _versioned_python_name(name, predictors):
+    """Return the predictor name for a versioned Python, such as ``python3``
+    for ``python3.14`` or ``/usr/bin/python3.13t``, else ``name``.
+
+    A virtual environment's ``python`` is a link to such a name, which
+    :meth:`CommandsCache.get_predictor_threadable` follows; the full path
+    stays when the target is not on ``$PATH``.
+    """
+    m = VERSIONED_PYTHON_RE.fullmatch(pathbasename(name))
+    if m and m.group(1) in predictors:
+        return m.group(1)
+    return name
 
 
 def predict_shell(args, _):
