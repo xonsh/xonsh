@@ -939,8 +939,8 @@ class Preprocessor(object):
     #
     # Parse input text.
     # ----------------------------------------------------------------------
-    def parse(self,input,source=None,ignore={}):
-        self.ignore = ignore
+    def parse(self,input,source=None,ignore=None):
+        self.ignore = ignore if ignore is not None else {}
         self.parser = self.parsegen(input,source)
 
     # ----------------------------------------------------------------------
