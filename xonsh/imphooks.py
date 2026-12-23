@@ -281,6 +281,7 @@ _XIEVL_WRAPPED_ATTRIBUTES = frozenset(
         "load_module",
         "module_repr",
         "get_data",
+        "get_resource_reader",
         "get_resource_filename",
         "get_resource_stream",
         "get_resource_string",
