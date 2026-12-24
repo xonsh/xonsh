@@ -5,7 +5,7 @@ from collections.abc import Iterable
 
 import pytest
 
-from xonsh.environ import DELETE_VAR, Env, EnvPath, _DeleteVarSentinel
+from xonsh.environ import DELETE_VAR, Env, EnvPath, VarPattern, _DeleteVarSentinel
 from xonsh.tools import always_true, env_path_to_str
 
 
