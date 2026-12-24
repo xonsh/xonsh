@@ -268,3 +268,52 @@ def test_command_field_read_error_does_not_wedge_the_queue(hist, xession):
         _ = hist.inps[0]
 
     assert not hist._queue, "the failed read stayed at the head of the queue"
+
+
+#
+# all_items
+#
+
+
+@pytest.mark.parametrize("newest_first", [False, True])
+def test_all_items_handles_scalar_ts(tmp_path, xession, newest_first):
+    """Scalar timestamps are kept; unreadable entries are skipped."""
+    data_dir = tmp_path / "data"
+    history_dir = data_dir / "history_json"
+    history_dir.mkdir(parents=True)
+    with open(
+        history_dir / "xonsh-other.json", "w", newline="\n", encoding="utf-8"
+    ) as f:
+        xlj.ljdump(
+            {
+                "cmds": [
+                    {"inp": "echo before\n", "ts": [1.0, 1.5]},
+                    {"inp": "echo scalar\n", "ts": 2.0},
+                    {"inp": "echo missing ts\n"},
+                    {"inp": "echo empty ts\n", "ts": []},
+                    {"ts": [2.5, 3.0]},
+                    None,
+                    {"inp": "echo after\n", "ts": [3.0, 3.5]},
+                ],
+                "sessionid": "other",
+            },
+            f,
+            sort_keys=True,
+        )
+    xession.env["XONSH_DATA_DIR"] = str(data_dir)
+    hist = JsonHistory(
+        filename=str(data_dir / "xonsh-current.json"),
+        sessionid="current",
+        gc=False,
+    )
+
+    items = list(hist.all_items(newest_first=newest_first))
+
+    commands = [
+        ("echo before", 1.0),
+        ("echo scalar", 2.0),
+        ("echo after", 3.0),
+    ]
+    if newest_first:
+        commands.reverse()
+    assert [(item["inp"], item["ts"]) for item in items] == commands
