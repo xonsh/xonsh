@@ -529,6 +529,9 @@ class CtxAwareTransformer(NodeTransformer):
 
     def is_in_scope(self, node):
         """Determines whether or not the current node is in scope."""
+        # The visitors that call this don't descend into every child, so
+        # visit_NamedExpr() can miss a walrus target that later code uses.
+        self.ctxupdate(n.target.id for n in walk(node) if isinstance(n, NamedExpr))
         names, store = gather_load_store_names(node)
         names -= store
         if not names:
