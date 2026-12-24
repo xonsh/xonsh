@@ -163,7 +163,8 @@ def setup_readline():
             """Skipping setup. Because no `readline` implementation available.
             Please install a backend (`readline`, `prompt-toolkit`, etc) to use
             `xonsh` interactively.
-            See https://github.com/xonsh/xonsh/issues/1170"""
+            See https://github.com/xonsh/xonsh/issues/1170""",
+            file=sys.stderr,
         )
         return
 
