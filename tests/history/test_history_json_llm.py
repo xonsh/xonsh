@@ -281,7 +281,9 @@ def test_all_items_handles_scalar_ts(tmp_path, xession, newest_first):
     data_dir = tmp_path / "data"
     history_dir = data_dir / "history_json"
     history_dir.mkdir(parents=True)
-    with open(history_dir / "xonsh-other.json", "w", encoding="utf-8") as f:
+    with open(
+        history_dir / "xonsh-other.json", "w", newline="\n", encoding="utf-8"
+    ) as f:
         xlj.ljdump(
             {
                 "cmds": [
