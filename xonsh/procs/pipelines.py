@@ -1,5 +1,6 @@
 """Command pipeline tools."""
 
+import codecs
 import errno
 import io
 import os
@@ -488,6 +489,10 @@ class CommandPipeline:
         nl = b"\n"
         cr = b"\r"
         crnl = b"\r\n"
+        # Decode incrementally: a multibyte character may be split
+        # across two reads (see #6720).
+        decoder = codecs.getincrementaldecoder(enc)(errors=err)
+        out_decoder = codecs.getincrementaldecoder(enc)(errors=err)
         for line in self.iterraw():
             # write to stdout line ASAP, if needed
             if stream:
@@ -495,7 +500,7 @@ class CommandPipeline:
                     if stdout_has_buffer:
                         out_target.buffer.write(line)
                     else:
-                        out_target.write(line.decode(encoding=enc, errors=err))
+                        out_target.write(out_decoder.decode(line))
                     out_target.flush()
                 except OSError as e:
                     if e.errno in (errno.EPIPE, errno.EINVAL):
@@ -513,9 +518,17 @@ class CommandPipeline:
                 line = line[:-2] + nl
             elif line.endswith(cr):
                 line = line[:-1] + nl
-            line = line.decode(encoding=enc, errors=err)
+            line = decoder.decode(line)
+            if not line:
+                continue
             line = RE_HIDE_ESCAPE.sub("", line)
             # tee it up!
+            lines.append(line)
+            yield line
+        # flush any trailing incomplete bytes
+        line = decoder.decode(b"", final=True)
+        if line:
+            line = RE_HIDE_ESCAPE.sub("", line)
             lines.append(line)
             yield line
 
