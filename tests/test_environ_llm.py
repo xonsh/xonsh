@@ -397,6 +397,89 @@ def test_get_stringified_missing_key_returns_default():
     assert env.get_stringified("NO_SUCH", None) is None
 
 
+# ── swap: nothing is left in the thread's own values ──────────────────
+
+DEPRECATED, CURRENT = "RAISE_SUBPROC_ERROR", "XONSH_SUBPROC_CMD_RAISE_ERROR"
+
+
+@pytest.mark.filterwarnings("ignore:env. Setting deprecated:DeprecationWarning")
+@pytest.mark.parametrize("name", [DEPRECATED, CURRENT])
+def test_swap_restores_the_synced_variable(name):
+    env = Env()
+    with env.swap({name: True}):
+        assert env[DEPRECATED] is True
+        assert env[CURRENT] is True
+    assert env.get_swapped_values() == {}
+    env[CURRENT] = True  # not hidden by a leftover
+    assert env.detype()[CURRENT] == "1"
+
+
+@pytest.mark.filterwarnings("ignore:env. Setting deprecated:DeprecationWarning")
+@pytest.mark.parametrize("name", [DEPRECATED, CURRENT])
+def test_nested_swap_restores_the_synced_variable_of_the_outer_one(name):
+    env = Env()
+    with env.swap({CURRENT: True}):
+        outer = dict(env.get_swapped_values())
+        with env.swap({name: False}):
+            assert env[CURRENT] is False
+        assert env.get_swapped_values() == outer
+        assert env[CURRENT] is True
+    assert env.get_swapped_values() == {}
+
+
+@pytest.mark.filterwarnings("ignore:env. Setting deprecated:DeprecationWarning")
+def test_swap_restores_both_synced_variables_given_together():
+    env = Env()
+    with env.swap({DEPRECATED: True, CURRENT: False}):
+        assert env[CURRENT] is False
+    assert env.get_swapped_values() == {}
+
+
+def test_swap_restores_a_key_given_twice():
+    env = Env(FOO="global")
+    with env.swap({"FOO": "first"}, FOO="second"):
+        assert env["FOO"] == "second"
+    assert env["FOO"] == "global"
+    assert env.get_swapped_values() == {}
+
+
+# The second value cannot be converted.
+FAILING = {"FOO": "scoped", "XONSH_HISTORY_SIZE": "x y"}
+
+
+def test_failed_swap_leaves_nothing():
+    env = Env()
+    with pytest.raises(ValueError):
+        with env.swap(FAILING, overlay={"BAR": "1"}):
+            pytest.fail("the body ran")
+    assert "FOO" not in env
+    assert "BAR" not in env
+    assert env.get_swapped_values() == {}
+
+
+def test_failed_swap_of_an_unknown_name_raises_its_own_error():
+    env = Env()
+    env["N_PATTERN"] = VarPattern(r"\w*_NUM$", "int")
+    with pytest.raises(ValueError):
+        with env.swap(A_NUM="x"):
+            pytest.fail("the body ran")
+    assert env.get_swapped_values() == {}
+
+
+def test_failed_swap_inside_another_restores_the_outer_values():
+    env = Env(FOO="global")
+    overlay = {"BAR": "outer"}
+    with env.swap(FOO="outer", overlay=overlay):
+        with pytest.raises(ValueError):
+            with env.swap(FAILING, overlay={"BAR": "inner"}):
+                pytest.fail("the body ran")
+        assert env["FOO"] == "outer"
+        assert env["BAR"] == "outer"
+        assert env.get_swapped_values() == {"FOO": "outer"}
+    assert env["FOO"] == "global"
+    assert env.get_swapped_values() == {}
+
+
 # ── swap: per-thread writes stay out of process-wide state ────────────
 
 

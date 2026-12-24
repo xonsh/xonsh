@@ -2823,32 +2823,41 @@ class Env(cabc.MutableMapping):
         """
         old = {}
         local = self._d._local
-        # single positional argument should be a dict-like object
-        if other is not None:
-            for k, v in other.items():
-                old[k] = self._capture_for_swap(k, local)
-                self._set_item(k, v, thread_local=True)
-        # kwargs could also have been sent in
-        for k, v in kwargs.items():
-            old[k] = self._capture_for_swap(k, local)
-            self._set_item(k, v, thread_local=True)
 
-        if overlay is not None:
-            self._overlay_stack.append(overlay)
+        def set_for_swap(key, value):
+            # Setting a variable sets the one it is synced with too.
+            var = self._vars.get(key)
+            for k in (key, var.sync if var is not None else None):
+                if k and k not in old:
+                    old[k] = self._capture_for_swap(k, local)
+            self._set_item(key, value, thread_local=True)
+
+        overlay_pushed = False
         exception = None
         try:
+            # single positional argument should be a dict-like object
+            if other is not None:
+                for k, v in other.items():
+                    set_for_swap(k, v)
+            # kwargs could also have been sent in
+            for k, v in kwargs.items():
+                set_for_swap(k, v)
+
+            if overlay is not None:
+                self._overlay_stack.append(overlay)
+                overlay_pushed = True
             yield self
         except Exception as e:
             exception = e
         finally:
-            if overlay is not None:
+            if overlay_pushed:
                 self._overlay_stack.pop()
-            # restore the values
+            # restore the values, each synced one from its own capture
             for k, v in old.items():
-                if v is NotImplemented:
+                if v is not NotImplemented:
+                    self._set_item(k, v, thread_local=True, check_sync=False)
+                elif k in local:  # not when setting it failed
                     self._del_item(k, thread_local=True)
-                else:
-                    self._set_item(k, v, thread_local=True)
             if exception is not None:
                 # plain re-raise to preserve __cause__/__context__ chains
                 raise exception
