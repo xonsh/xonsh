@@ -1,11 +1,12 @@
 import os
 import pathlib
 import pickle
+import threading
 from collections.abc import Iterable
 
 import pytest
 
-from xonsh.environ import DELETE_VAR, Env, EnvPath, _DeleteVarSentinel
+from xonsh.environ import DELETE_VAR, Env, EnvPath, VarPattern, _DeleteVarSentinel
 from xonsh.tools import always_true, env_path_to_str
 
 
@@ -395,3 +396,75 @@ def test_get_stringified_missing_key_returns_default():
     env = Env()
     assert env.get_stringified("NO_SUCH") == ""
     assert env.get_stringified("NO_SUCH", None) is None
+
+
+def _int_pattern(regex=r"\w*_NUM$"):
+    return VarPattern(regex, "int")
+
+
+def test_var_pattern_set_by_the_user():
+    env = Env(XONSH_NUM_PATTERN=_int_pattern())
+    env["A_NUM"] = "1"
+    assert env["A_NUM"] == 1
+
+
+def test_var_pattern_registered_then_deregistered():
+    env = Env()
+    env.register("XONSH_NUM_PATTERN", default=_int_pattern(), validate=always_true)
+    env["A_NUM"] = "1"
+    assert env["A_NUM"] == 1
+    env.deregister("XONSH_NUM_PATTERN")
+    env["B_NUM"] = "1"
+    assert env["B_NUM"] == "1"
+
+
+@pytest.mark.parametrize("replacement", [None, "plain"])
+def test_var_pattern_no_longer_a_pattern(replacement):
+    env = Env(XONSH_NUM_PATTERN=_int_pattern())
+    env["XONSH_NUM_PATTERN"] = replacement
+    env["A_NUM"] = "1"
+    assert env["A_NUM"] == "1"
+
+
+def test_var_pattern_set_in_a_swap():
+    env = Env()
+    seen = []
+
+    def read():
+        seen.append(env.get_converter("A_NUM"))
+
+    with env.swap(XONSH_NUM_PATTERN=_int_pattern()):
+        env["A_NUM"] = "1"
+        assert env["A_NUM"] == 1
+        thread = threading.Thread(target=read)
+        thread.start()
+        thread.join()
+    assert seen == [None]
+    assert env.get_converter("A_NUM") is None
+
+
+def test_var_pattern_given_to_a_thread_with_its_swapped_values():
+    env = Env()
+    seen = []
+    with env.swap(XONSH_NUM_PATTERN=_int_pattern()):
+        values = env.get_swapped_values()
+
+    def read():
+        env.set_swapped_values(values)
+        env["A_NUM"] = "1"
+        seen.append(env["A_NUM"])
+
+    thread = threading.Thread(target=read)
+    thread.start()
+    thread.join()
+    assert seen == [1]
+
+
+def test_var_pattern_first_in_env_order_wins():
+    env = Env()
+    env["ZZ_PATTERN"] = VarPattern(r"\w*_NUM$", "str")
+    env["AA_PATTERN"] = _int_pattern()
+    assert env._find_var_pattern_name("A_NUM") == "ZZ_PATTERN"
+    assert env._find_var_pattern_name("A_PATH") == "XONSH_ENV_PATTERN_PATH"
+    env["MINE_PATTERN"] = VarPattern(r"\w*PATH$", "str")
+    assert env._find_var_pattern_name("A_PATH") == "MINE_PATTERN"

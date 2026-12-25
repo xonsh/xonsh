@@ -188,6 +188,7 @@ def copy_env(old):
     internal = InternalEnvironDict()
     internal._global = env._d._global.copy()
     internal._thread_local = threading.local()
+    internal.pattern_names = env._d.pattern_names
 
     env._d = internal
     env._vars = env._vars.copy()
