@@ -308,10 +308,13 @@ def LOCALE_CATS():
     return lc
 
 
-def locale_convert(key):
-    """Creates a converter for a locale key."""
+def locale_apply(key):
+    """Creates the ``apply_to_process`` of a locale key: sets the process's
+    locale and returns the name the C library resolved it to (``""`` means the
+    locale given by the environment).
+    """
 
-    def lc_converter(val):
+    def lc_apply(val):
         try:
             locale.setlocale(LOCALE_CATS[key], val)
             val = locale.setlocale(LOCALE_CATS[key])
@@ -320,14 +323,13 @@ def locale_convert(key):
             warnings.warn(msg, RuntimeWarning, stacklevel=2)
         return val
 
-    return lc_converter
+    return lc_apply
 
 
-def to_debug(x):
-    """Converts value using to_bool_or_int() and sets this value on as the
-    execer's debug level.
+def apply_debug_level(val):
+    """The ``apply_to_process`` of ``$XONSH_DEBUG``: sets the execer's debug
+    level.
     """
-    val = to_bool_or_int(x)
     if XSH.execer is not None:
         XSH.execer.debug_level = val
     return val
@@ -941,6 +943,13 @@ class Var(tp.NamedTuple):
         The name of env variable for mirroring the setting.
     deprecated : bool, optional
         Show warning about deprecated variable in case of setting.
+    apply_to_process : func, optional
+        Applies the variable's value to xonsh's own process, e.g. sets its
+        locale. Called with the converted value; returns the value to store.
+        It runs only for the value every thread shares, not for a thread's own
+        value (``Env.swap``, ``$VAR=value cmd``): xonsh's process is shared
+        by all its threads. Subprocesses get variables through ``detype``,
+        whatever thread starts them.
     """
 
     validate: tp.Callable | None = always_true
@@ -954,6 +963,7 @@ class Var(tp.NamedTuple):
     pattern: tp.Pattern | None = None
     sync: str = ""
     deprecated: bool = False
+    apply_to_process: tp.Callable | None = None
 
     @classmethod
     def with_default(
@@ -988,10 +998,11 @@ class Var(tp.NamedTuple):
     @classmethod
     def for_locale(cls, lcle: str):
         return cls(
-            validate=always_false,
-            convert=locale_convert(lcle),
+            validate=is_string,
+            convert=ensure_string,
             detype=ensure_string,
             default=locale.setlocale(getattr(locale, lcle)),
+            apply_to_process=locale_apply(lcle),
         )
 
     def set_attrs(self, attrs: dict):
@@ -1233,8 +1244,8 @@ class GeneralSetting(Xettings):
         type_str="str",
     )
     XONSH_DEBUG = Var(
-        always_false,
-        to_debug,
+        is_bool_or_int,
+        to_bool_or_int,
         bool_or_int_to_str,
         0,
         "Sets the xonsh debugging level. This may be an integer or a boolean. "
@@ -1242,6 +1253,7 @@ class GeneralSetting(Xettings):
         "With ``2`` or a higher number will make more debugging information "
         "presented, like PLY parsing messages.",
         is_configurable=False,
+        apply_to_process=apply_debug_level,
     )
     XONSH_DEBUG_BREAKPOINT_ENGINE = Var(
         is_breakpoint_engine,
@@ -2709,6 +2721,12 @@ class Env(cabc.MutableMapping):
             return var.convert
         return self._get_default_converter(default=default)
 
+    def get_apply_to_process(self, key):
+        """Gets the ``apply_to_process`` of the given key, or None."""
+        # Variables typed by a VarPattern have none: no pattern lookup.
+        var = self._vars.get(key)
+        return var.apply_to_process if var is not None else None
+
     def get_detyper(self, key, default=None):
         """Gets a detyper for the given key."""
         if key in self._vars:
@@ -2775,19 +2793,21 @@ class Env(cabc.MutableMapping):
         return varname in self._d
 
     def _capture_for_swap(self, key, local):
-        """Capture `key`'s pre-swap state so the outer scope can be
-        restored on exit. We probe the thread-local layer directly
+        """Capture `key`'s pre-swap state in the thread-local layer so it
+        can be restored on exit. We probe the thread-local layer directly
         instead of going through ``get`` so that a DELETE_VAR mask
         survives a nested ``swap`` that overrides the same key with
         a value — otherwise the mask would be silently dropped when
         the inner ``swap`` exits.
+
+        A key absent from the thread-local layer is captured as
+        ``NotImplemented`` so that exit removes the local entry instead
+        of pinning the global (or default, or overlay) value in it, which
+        would shadow later global writes in this thread.
         """
         if key in local:
             return local[key]
-        try:
-            return self[key]
-        except KeyError:
-            return NotImplemented
+        return NotImplemented
 
     @contextlib.contextmanager
     def swap(self, other=None, overlay=None, **kwargs):
@@ -2803,32 +2823,41 @@ class Env(cabc.MutableMapping):
         """
         old = {}
         local = self._d._local
-        # single positional argument should be a dict-like object
-        if other is not None:
-            for k, v in other.items():
-                old[k] = self._capture_for_swap(k, local)
-                self._set_item(k, v, thread_local=True)
-        # kwargs could also have been sent in
-        for k, v in kwargs.items():
-            old[k] = self._capture_for_swap(k, local)
-            self._set_item(k, v, thread_local=True)
 
-        if overlay is not None:
-            self._overlay_stack.append(overlay)
+        def set_for_swap(key, value):
+            # Setting a variable sets the one it is synced with too.
+            var = self._vars.get(key)
+            for k in (key, var.sync if var is not None else None):
+                if k and k not in old:
+                    old[k] = self._capture_for_swap(k, local)
+            self._set_item(key, value, thread_local=True)
+
+        overlay_pushed = False
         exception = None
         try:
+            # single positional argument should be a dict-like object
+            if other is not None:
+                for k, v in other.items():
+                    set_for_swap(k, v)
+            # kwargs could also have been sent in
+            for k, v in kwargs.items():
+                set_for_swap(k, v)
+
+            if overlay is not None:
+                self._overlay_stack.append(overlay)
+                overlay_pushed = True
             yield self
         except Exception as e:
             exception = e
         finally:
-            if overlay is not None:
+            if overlay_pushed:
                 self._overlay_stack.pop()
-            # restore the values
+            # restore the values, each synced one from its own capture
             for k, v in old.items():
-                if v is NotImplemented:
+                if v is not NotImplemented:
+                    self._set_item(k, v, thread_local=True, check_sync=False)
+                elif k in local:  # not when setting it failed
                     self._del_item(k, thread_local=True)
-                else:
-                    self._set_item(k, v, thread_local=True)
             if exception is not None:
                 # plain re-raise to preserve __cause__/__context__ chains
                 raise exception
@@ -2947,6 +2976,14 @@ class Env(cabc.MutableMapping):
                         f"To exclude run: `${pat_name}.exclude.append('{key}')`"
                     ) from None
                 raise
+        # The process's own state (``apply_to_process``, os_environ) follows
+        # the value all threads share. A thread's own value, set by swap or
+        # by an assignment while the thread swaps the key, leaves it alone.
+        to_process = not thread_local and key not in self._d._local
+        if to_process:
+            apply_to_process = self.get_apply_to_process(key)
+            if apply_to_process is not None:
+                val = apply_to_process(val)
         # existing envvars can have any value including None
         old_value = self._d[key] if key in self._d else self._no_value
         if thread_local:
@@ -2954,7 +2991,7 @@ class Env(cabc.MutableMapping):
         else:
             self._d[key] = val
         self._detyped = None
-        if self.get("UPDATE_OS_ENVIRON"):
+        if to_process and self.get("UPDATE_OS_ENVIRON"):
             if self._orig_env is None:
                 try:
                     self.replace_env()
@@ -2990,12 +3027,15 @@ class Env(cabc.MutableMapping):
 
     def _del_item(self, key, thread_local=False):
         if key in self._d:
+            # Deleting a thread's own value leaves the process alone (see
+            # _set_item).
+            to_process = not thread_local and key not in self._d._local
             if thread_local:
                 self._d.del_locally(key)
             else:
                 del self._d[key]
             self._detyped = None
-            if self.get("UPDATE_OS_ENVIRON") and key in os_environ:
+            if to_process and self.get("UPDATE_OS_ENVIRON") and key in os_environ:
                 del os_environ[key]
         elif key not in self._vars:
             e = "Unknown environment variable: ${}"
@@ -3114,6 +3154,7 @@ class Env(cabc.MutableMapping):
         is_configurable=True,
         doc_default=DefaultNotGiven,
         can_store_as_str=False,
+        apply_to_process=None,
     ):
         """Register an enviornment variable with optional type handling,
         default value, doc.
@@ -3146,6 +3187,8 @@ class Env(cabc.MutableMapping):
             string. This is used when persisting a variable that is not JSON
             serializable to the config file. For example, sets, frozensets, and
             potentially other non-trivial data types. default, False.
+        apply_to_process : func, optional
+            Applies the value to xonsh's own process; see ``Var``.
         """
 
         if (type is not None) and (
@@ -3171,6 +3214,7 @@ class Env(cabc.MutableMapping):
             is_configurable,
             doc_default,
             can_store_as_str,
+            apply_to_process=apply_to_process,
         )
 
     def deregister(self, name):
