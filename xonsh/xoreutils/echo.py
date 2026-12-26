@@ -1,5 +1,17 @@
 """Implements a simple echo command for xonsh."""
 
+import re
+
+# Only ASCII sequences: ``unicode_escape`` reads other bytes as Latin-1.
+_ESCAPE_RE = re.compile(
+    r"\\(?:N\{[^}]*\}|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}"
+    r"|[0-7]{1,3}|[\x00-\x7f])"
+)
+
+
+def _unescape(text):
+    return _ESCAPE_RE.sub(lambda m: m[0].encode().decode("unicode_escape"), text)
+
 
 def echo(args, stdin, stdout, stderr):
     """A simple echo command."""
@@ -12,7 +24,7 @@ def echo(args, stdin, stdout, stderr):
     ender = opts["end"]
     args = map(str, args)
     if opts["escapes"]:
-        args = map(lambda x: x.encode().decode("unicode_escape"), args)
+        args = map(_unescape, args)
     print(*args, end=ender, file=stdout)
 
 
