@@ -221,6 +221,35 @@ def test_swap_exception_replacement():
     assert env["VAR"] == "original value"
 
 
+def test_swap_leaves_no_thread_local_entry():
+    env = Env(VAR="global")
+    with env.swap(VAR="outer"):
+        with env.swap(VAR="inner", OTHER="x"):
+            assert env["VAR"] == "inner"
+        assert env["VAR"] == "outer"
+        assert "OTHER" not in env
+    assert env.get_swapped_values() == {}
+
+    # A later global write must be visible, here and in other threads.
+    env["VAR"] = "global2"
+    assert env._d._global["VAR"] == "global2"
+    seen = []
+    t = Thread(target=lambda: seen.append(env["VAR"]))
+    t.start()
+    t.join()
+    assert seen == ["global2"]
+
+
+def test_swap_of_default_var_does_not_mark_it_set():
+    # Explicit contents: Env() alone would load os.environ, where an earlier
+    # test may have left XONSH_SHOW_TRACEBACK.
+    env = Env(VAR="x")
+    assert not env.is_manually_set("XONSH_SHOW_TRACEBACK")
+    with env.swap(XONSH_SHOW_TRACEBACK=True):
+        assert env["XONSH_SHOW_TRACEBACK"] is True
+    assert not env.is_manually_set("XONSH_SHOW_TRACEBACK")
+
+
 def test_thread_local_swap():
     env = Env(a="orig")
     iter_count = 10
