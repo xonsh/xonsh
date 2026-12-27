@@ -90,6 +90,22 @@ def test_umask_single_symbolic_arg_set_exact():
     assert new_perms == 0o444
 
 
+@pytest.mark.parametrize(
+    "arg,old,expected",
+    [
+        ("+r", 0o700, 0o744),
+        ("+x", 0o644, 0o755),
+        ("-w", 0o777, 0o555),
+        ("=rx", 0o700, 0o555),
+        ("=", 0o755, 0o000),
+    ],
+)
+def test_umask_single_symbolic_arg_omitted_class_means_all(arg, old, expected):
+    # no class before the operator is the same as "a"
+    assert umask.single_symbolic_arg(arg, old=old) == expected
+    assert umask.single_symbolic_arg(f"a{arg}", old=old) == expected
+
+
 def test_umask_single_symbolic_arg_invalid_mask():
     with pytest.raises(ValueError):
         umask.single_symbolic_arg("u+z", old=0o000)
@@ -155,3 +171,21 @@ def test_umask_set_numeric_calls_os_umask(monkeypatch):
     monkeypatch.setattr(umask.os, "umask", lambda v: captured.append(v) or 0)
     umask.umask(["077"], io.StringIO(), io.StringIO(), io.StringIO())
     assert captured == [0o077]
+
+
+@pytest.mark.parametrize(
+    "arg,start,expected",
+    [
+        ("+r", 0o077, 0o033),
+        ("-w", 0o022, 0o222),
+        ("=rx", 0o077, 0o222),
+        ("u=rwx,+x", 0o077, 0o066),
+    ],
+)
+def test_umask_set_symbolic_without_class(monkeypatch, arg, start, expected):
+    captured = []
+    monkeypatch.setattr(umask, "current_mask", lambda: start)
+    monkeypatch.setattr(umask.os, "umask", lambda v: captured.append(v) or 0)
+    rc = umask.umask([arg], io.StringIO(), io.StringIO(), io.StringIO())
+    assert rc in (None, 0)
+    assert captured == [expected]

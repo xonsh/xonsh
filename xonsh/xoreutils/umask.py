@@ -104,7 +104,8 @@ def single_symbolic_arg(arg, old=None):
 
     class_, op, mask = match.groups()
 
-    if class_ == "a":
+    if class_ in ("", "a"):
+        # an omitted class means all classes, same as "a"
         class_ = "ugo"
 
     invalid_chars = [i for i in mask if i not in name_to_value]
