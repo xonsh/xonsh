@@ -458,27 +458,55 @@ def FS_EXEC_ALIAS_RE():
     return re.compile(r";|`|\$\(")
 
 
+def _prefixed_alias_items(s):
+    """Reads the ``alias name='value'`` lines of bash and zsh."""
+    for line in s.replace("\\\n", " ").splitlines():
+        if not line.startswith("alias ") or "=" not in line:
+            continue
+        key, value = line[6:].split("=", 1)
+        # undo bash's weird quoting of single quotes (sh_single_quote)
+        value = value.replace("'\\''", "'")
+        # strip one single quote at the start and end of value
+        if len(value) >= 2 and value[0] == "'" and value[-1] == "'":
+            value = value[1:-1]
+        yield key, value
+
+
+def _sh_alias_items(s):
+    """Reads the output of a POSIX shell's ``alias``.
+
+    POSIX asks for ``name=value``, quoted for the shell: dash and ``bash --posix``
+    print that, others add ``alias`` before it. A value may span several lines.
+    """
+    words = shlex.shlex(s, posix=True)
+    words.whitespace_split = True
+    words.commenters = ""
+    try:
+        for word in words:
+            key, sep, value = word.partition("=")
+            if sep:
+                yield key, value
+    except ValueError as exc:
+        warnings.warn(
+            f"could not parse the rest of the aliases: {exc!r}",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+
+
 def parse_aliases(s, shell, sourcer=None, files=(), extra_args=()):
     """Parses the aliases portion of string into a dict."""
     m = ALIAS_RE.search(s)
     if m is None:
         return {}
-    g1 = m.group(1)
-    g1 = g1.replace("\\\n", " ")
-    items = [
-        line.split("=", 1)
-        for line in g1.splitlines()
-        if line.startswith("alias ") and "=" in line
-    ]
+    shkey = CANON_SHELL_NAMES.get(shell) or CANON_SHELL_NAMES.get(
+        os.path.basename(shell)
+    )
+    read_items = _sh_alias_items if shkey == "sh" else _prefixed_alias_items
+    items = read_items(m.group(1))
     aliases = {}
     for key, value in items:
         try:
-            key = key[6:]  # lstrip 'alias '
-            # undo bash's weird quoting of single quotes (sh_single_quote)
-            value = value.replace("'\\''", "'")
-            # strip one single quote at the start and end of value
-            if len(value) >= 2 and value[0] == "'" and value[-1] == "'":
-                value = value[1:-1]
             # now compute actual alias
             if FS_EXEC_ALIAS_RE.search(value) is None:
                 # simple list of args alias

@@ -402,3 +402,59 @@ def test_foreign_shell_data_unknown_shell_unsafe_raises(xession):
             )
         finally:
             foreign_shell_data.cache_clear()
+
+
+def _alias_dump(*lines):
+    return "\n".join(["__XONSH_ALIAS_BEG__", *lines, "__XONSH_ALIAS_END__"])
+
+
+@pytest.mark.parametrize("shell", ["sh", "/bin/dash"])
+@pytest.mark.parametrize(
+    "line, words",
+    [
+        ("zz='ls'", ["ls"]),
+        ("alias zz='ls'", ["ls"]),
+        ("zz=ls", ["ls"]),
+        # a quote inside a value, as dash and then as bash writes it
+        ("""zz='echo '"'"'a b'"'"' c'""", ["echo", "a b", "c"]),
+        ("""alias zz='echo '\\''a b'\\'' c'""", ["echo", "a b", "c"]),
+        ("zz='env A=b ls'", ["env", "A=b", "ls"]),
+        ("zz='ls  -l -a'", ["ls", "-l", "-a"]),
+        ("zz='echo a\nB=c'", ["echo", "a", "B=c"]),
+    ],
+)
+def test_parse_aliases_of_sh(shell, line, words):
+    from xonsh.foreign_shells import parse_aliases
+
+    assert parse_aliases(_alias_dump(line, "yy='pwd'"), shell) == {
+        "zz": words,
+        "yy": ["pwd"],
+    }
+
+
+def test_parse_aliases_of_sh_keeps_those_before_a_bad_one():
+    from xonsh.foreign_shells import parse_aliases
+
+    with pytest.warns(RuntimeWarning):
+        aliases = parse_aliases(_alias_dump("yy='pwd'", "zz='ls"), "sh")
+    assert aliases == {"yy": ["pwd"]}
+
+
+@skip_if_on_windows
+@pytest.mark.skipif(not shutil.which("dash"), reason="dash not present")
+def test_foreign_shell_data_reads_the_aliases_of_dash(xession):
+    from xonsh.foreign_shells import foreign_shell_data
+
+    foreign_shell_data.cache_clear()
+    try:
+        _, aliases = foreign_shell_data(
+            shell="dash",
+            currenv=(("PATH", os.environ.get("PATH", "")),),
+            interactive=False,
+            prevcmd="""alias zz="echo 'a b' c=d" """,
+            safe=False,
+        )
+    finally:
+        foreign_shell_data.cache_clear()
+
+    assert aliases["zz"] == ["echo", "a b", "c=d"]
