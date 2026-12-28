@@ -152,6 +152,42 @@ def test_tee_long_append_flag(tmp_path):
     assert target.read_text() == "ab"
 
 
+@pytest.mark.parametrize("filename", ["-a", "--append", "--help", "--"])
+def test_tee_treats_arguments_after_separator_as_filenames(
+    filename, tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / filename
+    target.write_text("old")
+    stdout = io.StringIO()
+    stderr = io.StringIO()
+
+    rc = tee.tee(["--", filename], io.StringIO("new"), stdout, stderr)
+
+    assert rc == 0
+    assert target.read_text() == "new"
+    assert stdout.getvalue() == "new"
+    assert stderr.getvalue() == ""
+    assert list(tmp_path.iterdir()) == [target]
+
+
+def test_tee_repeated_append_options_do_not_become_filenames(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    target = tmp_path / "output"
+    target.write_text("old")
+
+    rc = tee.tee(
+        ["-a", "-a", "--append", "--append", target.name],
+        io.StringIO("new"),
+        io.StringIO(),
+        io.StringIO(),
+    )
+
+    assert rc == 0
+    assert target.read_text() == "oldnew"
+    assert list(tmp_path.iterdir()) == [target]
+
+
 def test_tee_no_stdin_returns_one():
     out = io.StringIO()
     err = io.StringIO()

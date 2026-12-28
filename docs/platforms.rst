@@ -384,6 +384,9 @@ xonsh-native to most comprehensive.
 
   ``which`` is already wired by default. Add the line above to your
   :doc:`xonsh RC <xonshrc>` to load it on every session.
+  With the ``tee`` alias, use ``--`` before a filename that looks like an
+  option. For example, ``echo text | tee -- -a`` writes to a file named
+  ``-a`` instead of selecting append mode.
 
 - `cmdix <https://pypi.org/project/cmdix>`_ — pure-Python implementation
   of a much larger GNU-style set: ``ls``, ``cp``, ``mv``, ``rm``,

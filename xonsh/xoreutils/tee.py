@@ -4,15 +4,18 @@
 def tee(args, stdin, stdout, stderr):
     """A tee command for xonsh."""
     mode = "w"
-    if "-a" in args:
-        args.remove("-a")
-        mode = "a"
-    if "--append" in args:
-        args.remove("--append")
-        mode = "a"
-    if "--help" in args:
-        print(TEE_HELP, file=stdout)
-        return 0
+    filenames = []
+    for index, arg in enumerate(args):
+        if arg == "--":
+            filenames.extend(args[index + 1 :])
+            break
+        if arg in ("-a", "--append"):
+            mode = "a"
+        elif arg == "--help":
+            print(TEE_HELP, file=stdout)
+            return 0
+        else:
+            filenames.append(arg)
     if stdin is None:
         msg = "tee was not piped stdin, must have input stream to read from."
         print(msg, file=stderr)
@@ -20,7 +23,7 @@ def tee(args, stdin, stdout, stderr):
 
     errors = False
     files = []
-    for i in args:
+    for i in filenames:
         if i == "-":
             files.append(stdout)
         else:
@@ -55,6 +58,7 @@ Copy standard input to each FILE, and also to standard output.
   -a, --append              append to the given FILEs, do not overwrite
       --help     display this help and exit
 
+Use -- before filenames that would otherwise be interpreted as options.
 If a FILE is -, copy again to standard output."""
 
 # NOT IMPLEMENTED:
