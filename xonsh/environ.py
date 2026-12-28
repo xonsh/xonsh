@@ -2470,6 +2470,10 @@ def _resolve_delete_var():
 DELETE_VAR = _DeleteVarSentinel()
 
 
+# Guards the bookkeeping of which variables are a VarPattern.
+_VAR_PATTERN_LOCK = threading.Lock()
+
+
 class Env(cabc.MutableMapping):
     """A xonsh environment, whose variables have limited typing.
     Most variables are, by default, strings.
@@ -2501,6 +2505,7 @@ class Env(cabc.MutableMapping):
         # during alias execution. See push_overlay()/pop_overlay().
         self._overlay_local = threading.local()
         self._vars = {k: v for k, v in DEFAULT_VARS.items()}
+        self._refresh_default_patterns()
         # ``__THREAD_LOCAL__`` is an internal overlay used by ExecAlias to
         # carry the alias return code out of the pipeline thread. Register it
         # here with ``detype=None`` so it is excluded from ``Env.detype()``
@@ -2658,38 +2663,51 @@ class Env(cabc.MutableMapping):
             default = ensure_string
         return default
 
-    def _find_var_pattern(self, key):
-        """Check VarPattern values in env data (and defaults) for a match.
+    def _refresh_default_patterns(self):
+        """Recompute the variables whose default is a VarPattern, in the order
+        of ``_vars``. To call after ``_vars`` gains or loses one."""
+        with _VAR_PATTERN_LOCK:
+            self._default_patterns = tuple(
+                (name, var.default)
+                for name, var in list(self._vars.items())
+                if isinstance(var.default, VarPattern)
+            )
 
-        Setting a VarPattern variable to None disables that pattern.
+    def _match_var_pattern(self, key):
+        """Return ``(name, pattern)`` of the VarPattern variable that matches
+        key, or None.
+
+        Only the variables known to be patterns are looked at, not every value.
+        Values set by the user come first, in the order of ``_d``, then the
+        defaults they do not override. Setting a VarPattern variable to None
+        disables that pattern.
         """
-        # User-set values first (in _d)
-        for val in self._d.values():
+        d = self._d
+        found = {}
+        for name in d.pattern_names:
+            val = d.get(name)
             if isinstance(val, VarPattern) and val.match(key):
-                return val.to_var()
-        # Fall back to defaults, but skip vars the user has overridden
-        for var_name, var in self._vars.items():
-            if (
-                isinstance(var.default, VarPattern)
-                and var_name not in self._d
-                and var.default.match(key)
-            ):
-                return var.default.to_var()
+                found[name] = val
+        if found:
+            # Several may match: the first one in the order of ``_d`` wins.
+            name = next(iter(found))
+            if len(found) > 1:
+                name = next(n for n in d if n in found)
+            return name, found[name]
+        for name, pattern in self._default_patterns:
+            if name not in d and pattern.match(key):
+                return name, pattern
         return None
+
+    def _find_var_pattern(self, key):
+        """Return the Var that a VarPattern variable gives to key, or None."""
+        match = self._match_var_pattern(key)
+        return None if match is None else match[1].to_var()
 
     def _find_var_pattern_name(self, key):
         """Return the name of the VarPattern variable that matches key."""
-        for pat_name, val in self._d.items():
-            if isinstance(val, VarPattern) and val.match(key):
-                return pat_name
-        for var_name, var in self._vars.items():
-            if (
-                isinstance(var.default, VarPattern)
-                and var_name not in self._d
-                and var.default.match(key)
-            ):
-                return var_name
-        return None
+        match = self._match_var_pattern(key)
+        return None if match is None else match[0]
 
     def get_validator(self, key, default=None):
         """Gets a validator for the given key."""
@@ -3172,6 +3190,8 @@ class Env(cabc.MutableMapping):
             doc_default,
             can_store_as_str,
         )
+        if isinstance(default, VarPattern) or name in dict(self._default_patterns):
+            self._refresh_default_patterns()
 
     def deregister(self, name):
         """Deregister an enviornment variable and all its type handling,
@@ -3183,6 +3203,8 @@ class Env(cabc.MutableMapping):
             Environment variable name to deregister. Typically all caps.
         """
         self._vars.pop(name)
+        if name in dict(self._default_patterns):
+            self._refresh_default_patterns()
 
     def is_configurable(self, name):
         if name not in self._vars:
@@ -3195,12 +3217,23 @@ class InternalEnvironDict(ChainMap):
     There are two reasons we can't use ChainMap directly:
     1. To use thread-local storage, we need to access the local().__dict__ directly each time to get the correct dict.
     2. We want to set items to the local storage only if they were explicitly set there.
+
+    ``pattern_names`` holds every key that was given a ``VarPattern``, in any
+    layer of any thread. A key stays when its value changes or goes, so a
+    reader must check the value.
     """
 
     def __init__(self):
         self._global = {}
         self._thread_local = threading.local()
+        self.pattern_names = frozenset()
         super().__init__()
+
+    def _note_pattern(self, key, value):
+        if isinstance(value, VarPattern) and key not in self.pattern_names:
+            # Replaced, never mutated: readers iterate it without the lock.
+            with _VAR_PATTERN_LOCK:
+                self.pattern_names = self.pattern_names | {key}
 
     @property
     def _local(self):
@@ -3220,6 +3253,7 @@ class InternalEnvironDict(ChainMap):
 
     def __setitem__(self, key, value):
         # If the value is overridden locally, set it locally.
+        self._note_pattern(key, value)
         local = self._local
         if key in local:
             local[key] = value
@@ -3248,6 +3282,7 @@ class InternalEnvironDict(ChainMap):
             return self._global.popitem()
 
     def set_locally(self, key, value):
+        self._note_pattern(key, value)
         self._local[key] = value
 
     def del_locally(self, key):
@@ -3261,6 +3296,8 @@ class InternalEnvironDict(ChainMap):
 
     def set_local_overrides(self, new_local):
         local = self._local
+        for key, value in new_local.items():
+            self._note_pattern(key, value)
         local.clear()
         local.update(new_local)
 
