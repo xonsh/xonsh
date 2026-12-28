@@ -104,17 +104,18 @@ def test_pwd_short_help_flag(xession, tmp_path):
     assert pwd.PWD_HELP in out.getvalue()
 
 
-def test_pwd_physical_resolves_symlinks(xession, tmp_path):
+@pytest.mark.parametrize("option", ["-P", "--physical"])
+def test_pwd_physical_resolves_symlinks(xession, tmp_path, option):
     real = tmp_path / "real"
     real.mkdir()
     link = tmp_path / "link"
     try:
-        os.symlink(str(real), str(link))
+        link.symlink_to(real, target_is_directory=True)
     except (OSError, NotImplementedError):
         pytest.skip("symlinks not supported in this environment")
     xession.env["PWD"] = str(link)
     out = io.StringIO()
-    rc = pwd.pwd(["-P"], io.StringIO(), out, io.StringIO())
+    rc = pwd.pwd([option], io.StringIO(), out, io.StringIO())
     assert rc == 0
     # the printed path should not be the symlink itself
     assert out.getvalue().strip() == os.path.realpath(str(link))

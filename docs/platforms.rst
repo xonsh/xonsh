@@ -385,6 +385,8 @@ xonsh-native to most comprehensive.
   ``which`` is already wired by default. Add the line above to your
   :doc:`xonsh RC <xonshrc>` to load it on every session.
 
+  Use ``pwd -P`` or ``pwd --physical`` to resolve symbolic links.
+
 - `cmdix <https://pypi.org/project/cmdix>`_ — pure-Python implementation
   of a much larger GNU-style set: ``ls``, ``cp``, ``mv``, ``rm``,
   ``find``, ``grep``, ``head``, ``tail``, ``wc``, ``sort``, ``uniq``,

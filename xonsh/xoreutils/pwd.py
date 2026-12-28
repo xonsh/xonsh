@@ -11,7 +11,7 @@ def pwd(args, stdin, stdout, stderr):
     if "-h" in args or "--help" in args:
         print(PWD_HELP, file=stdout)
         return 0
-    if "-P" in args:
+    if "-P" in args or "--physical" in args:
         e = os.path.realpath(e)
     print(e, file=stdout)
     return 0
