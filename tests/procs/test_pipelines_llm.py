@@ -1,5 +1,7 @@
 """LLM-generated tests for ``xonsh.procs.pipelines``."""
 
+import pytest
+
 from xonsh.procs.pipelines import CommandPipeline
 from xonsh.pytest.tools import skip_if_on_windows
 
@@ -83,3 +85,18 @@ def test_returncode_poll_failure_trace(xonsh_session, monkeypatch, capsys):
     monkeypatch.setitem(xonsh_session.env, "XONSH_SUBPROC_TRACE", 1)
     assert pipeline.returncode is None
     assert "simulated poll failure" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("char", ["\uae30", "\U0001f600"])
+def test_tee_stdout_decodes_char_split_across_reads(xonsh_session, char):
+    """Regression for #6720: a multibyte character split across two reads
+    must be decoded as one character, not as surrogate escapes.
+    """
+    pipeline: CommandPipeline = xonsh_session.execer.eval("!(echo)")
+    pipeline.end()
+    raw = b"a" * 1022 + char.encode("utf-8") + b"END\n"
+    chunks = [raw[:1024], raw[1024:]]
+    pipeline.lines = []
+    pipeline.iterraw = lambda: iter(chunks)
+    assert "".join(pipeline.tee_stdout()) == raw.decode("utf-8")
+    assert "".join(pipeline.lines) == raw.decode("utf-8")
