@@ -45,7 +45,11 @@ from xonsh.platform import (
 )
 from xonsh.procs.executables import locate_file
 from xonsh.procs.jobs import bg, clean_jobs, disown, fg, jobs
-from xonsh.procs.specs import DecoratorAlias, SpecAttrDecoratorAlias
+from xonsh.procs.specs import (
+    DecoratorAlias,
+    SpecAttrDecoratorAlias,
+    parse_shebang_from_file,
+)
 from xonsh.timings import timeit_alias
 from xonsh.tools import (
     XonshError,
@@ -1190,19 +1194,46 @@ source_foreign = SourceForeignAlias(
 )
 
 
+def _source_shebang_shell(path):
+    """Recognize a sourceable language, not an interpreter command to execute."""
+    shebang = parse_shebang_from_file(path)
+    if not shebang:
+        return None
+    try:
+        words = shlex.split(shebang[2:])
+    except ValueError:
+        return None
+    if words and Path(words[0]).name == "env":
+        words = words[1:]
+        if words and words[0] == "-S":
+            words = words[1:]
+    if not words:
+        return None
+    name = Path(words[0]).name
+    if name == "xonsh" or (
+        re.fullmatch(r"python(?:[23](?:\.\d+)?)?(?:\.exe)?", name)
+        and words[1:3] == ["-m", "xonsh"]
+    ):
+        return "xonsh"
+    if CANON_SHELL_NAMES.get(name) in {"bash", "zsh", "sh"}:
+        return name
+    return None
+
+
 def source_alias_fn(
     files: Annotated[list[str], Arg(nargs="+")], ignore_ext=False, _stdin=None
 ):
     """Executes the contents of the provided files in the current context.
     If sourced file isn't found in cwd, search for file along $PATH to source
-    instead.
+    instead. For extensionless files, use a recognized shebang to select
+    the source language. The declared interpreter path and options are not used to launch a process.
 
     Parameters
     ----------
     files
         paths to source files.
     ignore_ext : -e, --ignore-ext
-        don't check the file extension
+        source as Xonsh without checking the file extension or shebang
     """
     env = XSH.env
     encoding = env.get("XONSH_ENCODING")
@@ -1219,11 +1250,20 @@ def source_alias_fn(
                         f"must source at least one file, {fname!r} does not exist."
                     )
                 break
-        _, fext = os.path.splitext(fpath)
         fext, name = Path(fpath).suffix, Path(fpath).name
-        if not fext and name.startswith("."):
-            fext = name  # hidden file with no extension
-        if not ignore_ext and fext not in {".xsh", ".py", ".xonshrc"}:
+        native_exts = {".xsh", ".py", ".xonshrc"}
+        native = fext in native_exts or name in native_exts
+        shell = None
+        if not ignore_ext and not native and not fext:
+            shell = _source_shebang_shell(fpath)
+            if shell is not None and shell != "xonsh":
+                # Source by a known shell name, not by an arbitrary executable
+                # path or arguments supplied by the file's shebang.
+                result = source_foreign_fn(shell, [os.path.abspath(fpath)])
+                if result is not None:
+                    return result
+                continue
+        if not ignore_ext and not native and shell != "xonsh":
             raise RuntimeError(
                 f"Attempting to source file with non-xonsh extension {name!r}! "
                 f"If you are trying to source a file in another language, "
