@@ -270,6 +270,23 @@ Callable aliases can return values in several forms:
 Anything printed with ``print()`` inside the function is also captured
 automatically.
 
+Use ``.multi`` to forward a captured command's output, errors, and return
+code together. Like the pipeline itself, the result is true when the
+return code is zero. You can also unpack it as ``out, err, rtn = result``.
+
+.. code-block:: xonshcon
+
+    @ @aliases.register('check-command')
+      def _check_command(args):
+          with @.env.swap(XONSH_SUBPROC_CAPTURED_PRINT_STDERR=False):
+              result = !(which @(args)).multi
+          if not result:
+              return result
+          return 'Found: ' + result.out
+
+The temporary setting keeps the inner command from printing errors
+that the alias will forward to its caller.
+
 
 Capturing and Stream Redirection
 --------------------------------
