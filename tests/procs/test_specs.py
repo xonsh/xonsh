@@ -4,6 +4,7 @@ import gc
 import itertools
 import os
 import signal
+import subprocess
 import sys
 import warnings
 from subprocess import CalledProcessError, Popen
@@ -1117,7 +1118,44 @@ def test_get_script_subproc_command_no_shebang_xonsh_exts(tmpdir, ext):
     file.write_text("echo command", encoding="utf-8")
     file.chmod(0o755)
     cmd = get_script_subproc_command(str(file), ["--arg", "1"])
-    assert cmd == [sys.executable, "-m", "xonsh", str(file), "--arg", "1"]
+    assert cmd == [sys.executable, "-P", "-m", "xonsh", str(file), "--arg", "1"]
+
+
+@pytest.fixture
+def cwd_with_xonsh_package(tmp_path):
+    """A working directory with a ``xonsh`` package that must not be run."""
+    package = tmp_path / "repo" / "xonsh"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("print('package ran')", encoding="utf-8")
+    return package.parent
+
+
+def test_script_ignores_xonsh_package_in_cwd(tmp_path, xession, cwd_with_xonsh_package):
+    """Scripts run with the current xonsh, not with one from the working
+    directory (#6726)."""
+    script = tmp_path / "script.xsh"
+    script.write_text("print('script ran')", encoding="utf-8")
+    script.chmod(0o755)
+    out = subprocess.run(
+        get_script_subproc_command(str(script), []),
+        cwd=cwd_with_xonsh_package,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert out.stdout.splitlines() == ["script ran"], out.stderr
+
+
+def test_subshell_ignores_xonsh_package_in_cwd(cwd_with_xonsh_package):
+    """Same for a ``(...)`` subshell (#6726)."""
+    out = subprocess.run(
+        [sys.executable, "-P", "-m", "xonsh", "--no-rc", "-c", "(echo a && echo b)"],
+        cwd=cwd_with_xonsh_package,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert out.stdout.splitlines() == ["a", "b"], out.stderr
 
 
 @pytest.mark.parametrize(

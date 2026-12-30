@@ -85,6 +85,16 @@ def _is_binary(fname, limit=80):
     return False
 
 
+def _current_xonsh():
+    """Command that starts the current xonsh.
+
+    ``-P`` keeps Python from putting the working directory first on
+    ``sys.path``. Without it, a ``xonsh`` directory there would be imported
+    and run instead of the installed xonsh.
+    """
+    return [sys.executable, "-P", "-m", "xonsh"]
+
+
 def _un_shebang(x):
     if x == "/usr/bin/env":
         return []
@@ -93,7 +103,7 @@ def _un_shebang(x):
     elif x.endswith("python") or x.endswith("python.exe"):
         x = "python"
     if x == "xonsh":
-        return [sys.executable, "-m", "xonsh"]
+        return _current_xonsh()
     return [x]
 
 
@@ -145,7 +155,7 @@ def get_script_subproc_command(fname, args):
         #    (xonsh compiles .py as pure Python and .xsh as xonsh code
         #    via codecache, matching the Linux behaviour)
         if ext_upper in {".XSH", ".PY", ".PYW"}:
-            return [sys.executable, "-m", "xonsh", fname] + args
+            return _current_xonsh() + [fname] + args
         # 3) Other PATHEXT extensions — delegate to OS file associations
         if ext_upper in {e.upper() for e in XSH.env.get("PATHEXT", [])}:
             # CreateProcess runs .bat/.cmd itself and wraps the whole command
@@ -187,7 +197,7 @@ def get_script_subproc_command(fname, args):
     if interp[:1] == ["xonsh"]:
         # Run with the current xonsh rather than whatever ``xonsh`` happens
         # to be first on $PATH (which may belong to a different Python).
-        interp = [sys.executable, "-m", "xonsh"] + interp[1:]
+        interp = _current_xonsh() + interp[1:]
     return interp + [fname] + args
 
 
