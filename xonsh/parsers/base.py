@@ -3687,7 +3687,8 @@ class BaseParser:
         subcmd = self._source_slice((l, c), (p3.lineno, p3.lexpos))
         subcmd = subcmd.strip() + "\n"
         # Spawn the subshell using the same interpreter that's running
-        # *this* xonsh, expressed as ``[sys.executable, "-m", "xonsh"]``.
+        # *this* xonsh, expressed as ``[sys.executable, "-P", "-m", "xonsh"]``
+        # (``-P``: don't import xonsh from the working directory).
         # The literal ``"xonsh"`` we used to emit here required the
         # ``xonsh`` console-script to be on PATH; that breaks every
         # ``(...)`` subshell when xonsh is reachable only as
@@ -3711,6 +3712,7 @@ class BaseParser:
         self_argv = ast.List(
             elts=[
                 sys_exec,
+                ast.const_str(s="-P", lineno=l, col_offset=c),
                 ast.const_str(s="-m", lineno=l, col_offset=c),
                 ast.const_str(s="xonsh", lineno=l, col_offset=c),
             ],
