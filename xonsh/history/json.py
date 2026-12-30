@@ -701,6 +701,8 @@ class JsonHistory(History):
         """
         while self.gc and self.gc.is_alive():
             time.sleep(0.011)  # gc sleeps for 0.01 secs, sleep a beat longer
+        if newest_first:
+            yield from self.items(newest_first=True)
         for f in _xhj_get_history_files(newest_first=newest_first):
             if f == self.filename:
                 continue
@@ -726,8 +728,8 @@ class JsonHistory(History):
                 commands = reversed(commands)
             for c in commands:
                 yield {"inp": c["inp"].rstrip(), "ts": c["ts"][0]}
-        # all items should also include session items
-        yield from self.items()
+        if not newest_first:
+            yield from self.items()
 
     def info(self):
         data = collections.OrderedDict()

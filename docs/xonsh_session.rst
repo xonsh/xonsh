@@ -87,7 +87,8 @@ Use cases:
     for item in @.history.items():
         print(item['inp'])
 
-    # All history (across sessions)
+    # Most recent command across sessions. The JSON backend checks the
+    # current session first, including commands still in memory.
     for item in @.history.all_items(newest_first=True):
         print(item['inp'])
         break
