@@ -6,6 +6,10 @@ Currently covers:
   test is platform-independent enough to exercise on any host:
   ``xonsh.platforms.winutils.sudo`` is mocked out so the elevation API is
   never actually called. See issue #5706 for the original bug.
+* ``cmd_builtin_command_line`` — the command line of the ``cmd.exe``
+  builtins (``del``, ``echo``, ...) borrowed on Windows. ``cmd.exe`` parses
+  it itself, so ``list2cmdline`` quoting let ``&``, ``,`` or ``""`` in an
+  argument run commands or pick the wrong files.
 * ``@lxml`` — the optional command decorator that is only registered in
   ``make_default_aliases()`` when the third-party ``lxml`` package is
   importable.
@@ -16,8 +20,15 @@ import os
 import pytest
 
 from xonsh import aliases
-from xonsh.aliases import WINDOWS_CMD_ALIASES, make_default_aliases, win_sudo
-from xonsh.procs.specs import SpecAttrDecoratorAlias
+from xonsh.aliases import (
+    WINDOWS_CMD_ALIASES,
+    cmd_builtin_command_line,
+    make_default_aliases,
+    win_sudo,
+)
+from xonsh.procs.specs import SpecAttrDecoratorAlias, run_subproc
+from xonsh.pytest.tools import skip_if_on_unix
+from xonsh.tools import XonshError
 
 
 @pytest.fixture
@@ -104,11 +115,63 @@ def test_windows_cmd_aliases_is_frozen():
     assert "echo" in WINDOWS_CMD_ALIASES
 
 
+CMD = "C:\\Windows\\System32\\cmd.exe"
+
+
+@pytest.mark.parametrize(
+    "args, expected",
+    [
+        (["del", "/q", "x.txt"], "del /q x.txt"),
+        (["del", "Q&A.txt", "a|b", "<a>"], 'del "Q&A.txt" "a|b" "<a>"'),
+        (["del", "a,b.txt", "a;b", "a=b"], 'del "a,b.txt" "a;b" "a=b"'),
+        (["DEL", "a^b", "my file", "a(1)"], 'DEL "a^b" "my file" "a(1)"'),
+        (["mkdir", '"R&D"'], 'mkdir "R&D"'),
+        (["dir", "%USERPROFILE%"], "dir %USERPROFILE%"),
+        (["echo", "Q&A", ">", "a|b<c^d(e)"], "echo Q^&A ^> a^|b^<c^^d^(e^)"),
+        (["echo", 'say "hi"'], 'echo say ^"hi^"'),
+        (["ECHO", "a,b=c;d"], "ECHO a,b=c;d"),
+    ],
+)
+def test_cmd_builtin_command_line(args, expected):
+    cmdline = cmd_builtin_command_line([CMD, "/c", *args])
+    assert cmdline == f"{CMD} /c {expected}"
+
+
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        [CMD, "/c", "foo.bat", "a&b"],
+        ["prog.exe", "/c", "del", "a&b"],
+        [CMD, "/k", "del", "a&b"],
+        [CMD],
+    ],
+)
+def test_cmd_builtin_command_line_ignores_other_commands(cmd):
+    assert cmd_builtin_command_line(cmd) is None
+
+
+@pytest.mark.parametrize("arg", ["", '""'])
+def test_cmd_builtin_rejects_empty_file_argument(arg):
+    """cmd.exe reads ``""`` as the current directory: ``del /q ""`` empties it."""
+    with pytest.raises(XonshError):
+        cmd_builtin_command_line([CMD, "/c", "del", "/q", arg])
+
+
+@skip_if_on_unix
+def test_cmd_builtin_args_reach_cmd_exe_verbatim(xonsh_session, tmp_path, monkeypatch):
+    """``del "Q&A.txt"`` used to delete ``Q`` and then run ``A.txt``."""
+    for name in ["Q", "Q&A.txt", "a", "b.txt", "a,b.txt", "ab.txt", "a^b.txt"]:
+        (tmp_path / name).touch()
+    monkeypatch.chdir(tmp_path)
+    run_subproc([["del", "Q&A.txt", "a,b.txt", "a^b.txt"]], "object").end()
+    assert sorted(os.listdir(tmp_path)) == ["Q", "a", "ab.txt", "b.txt"]
+    out = run_subproc([["echo", "Q&A", ">", "a|b", 'say "hi"']], "stdout")
+    assert out.strip() == 'Q&A > a|b say "hi"'
+
+
 # ---------------------------------------------------------------------------
 # ``@lxml`` decorator — optional, gated on third-party ``lxml`` being present.
 # ---------------------------------------------------------------------------
-
-lxml_etree = pytest.importorskip("lxml.etree")
 
 
 def _lxml_output_format():
@@ -116,12 +179,14 @@ def _lxml_output_format():
 
 
 def test_lxml_decorator_registered_when_lxml_available(xession):
+    pytest.importorskip("lxml.etree")
     aliases_ = make_default_aliases()
     assert "@lxml" in aliases_
     assert isinstance(aliases_["@lxml"], SpecAttrDecoratorAlias)
 
 
 def test_lxml_decorator_parses_and_supports_xpath(xession):
+    pytest.importorskip("lxml.etree")
     output_format = _lxml_output_format()
     root = output_format(
         [
