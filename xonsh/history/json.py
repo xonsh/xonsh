@@ -725,7 +725,16 @@ class JsonHistory(History):
             if newest_first:
                 commands = reversed(commands)
             for c in commands:
-                yield {"inp": c["inp"].rstrip(), "ts": c["ts"][0]}
+                if not isinstance(c, dict):
+                    continue
+                inp = c.get("inp")
+                ts = c.get("ts")
+                # Transferred entries may store a scalar start timestamp.
+                if isinstance(ts, (list, tuple)):
+                    ts = ts[0] if ts else None
+                if not isinstance(inp, str) or not isinstance(ts, (int, float)):
+                    continue
+                yield {"inp": inp.rstrip(), "ts": ts}
         # all items should also include session items
         yield from self.items()
 
