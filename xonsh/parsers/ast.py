@@ -685,6 +685,23 @@ class CtxAwareTransformer(NodeTransformer):
         dictionary comprehensions, and generator expressions."""
         return node  # do not descend into any comprehensions
 
+    def _visit_comprehension_scope(self, node):
+        """Loop variables of a comprehension are in scope inside it."""
+        targets = set()
+        for generator in node.generators:
+            targets.update(gather_names(generator.target))
+        self.contexts.append(set(targets))
+        self.generic_visit(node)
+        # names bound by ``:=`` belong to the enclosing scope
+        walrus = self.contexts.pop() - targets
+        self.ctxupdate(walrus)
+        return node
+
+    visit_ListComp = _visit_comprehension_scope
+    visit_SetComp = _visit_comprehension_scope
+    visit_DictComp = _visit_comprehension_scope
+    visit_GeneratorExp = _visit_comprehension_scope
+
     #
     # Context aggregator visitors
     #
