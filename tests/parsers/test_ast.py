@@ -112,6 +112,22 @@ for root, dirs, files in os.walk(path):
         """def f(x):
     return [i for i in x if i is not None and i < 10]
     """,
+        """def f(x):
+    return (n := x[0]) and n > 1
+""",
+        """def f(x):
+    return (n := x[0]) > 1 and n < 5
+""",
+        """def f(x):
+    if not (n := x[0]):
+        return n > 1 or x
+""",
+        """def f(x):
+    return x.split(
+        (n := x[0]) and x[1] or None,
+        n > 1 and x[2] or -1
+    )
+""",
     ],
 )
 def test_unmodified(inp, xonsh_execer_parse):
