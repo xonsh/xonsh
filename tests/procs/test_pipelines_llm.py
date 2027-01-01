@@ -83,3 +83,28 @@ def test_returncode_poll_failure_trace(xonsh_session, monkeypatch, capsys):
     monkeypatch.setitem(xonsh_session.env, "XONSH_SUBPROC_TRACE", 1)
     assert pipeline.returncode is None
     assert "simulated poll failure" in capsys.readouterr().err
+
+
+def test_multi_success(xonsh_session, monkeypatch):
+    monkeypatch.setitem(xonsh_session.aliases, "multi-ok", lambda: "hello")
+    pipeline = xonsh_session.execer.eval("!(multi-ok)")
+    result = pipeline.multi
+    out, err, rtn = result
+    assert result
+    assert (out, err, rtn) == (pipeline.out, pipeline.err, pipeline.rtn)
+    assert (result.out, result.err, result.rtn) == ("hello", None, 0)
+
+
+def test_multi_forwards_failure_from_alias(xonsh_session, monkeypatch):
+    aliases = xonsh_session.aliases
+    monkeypatch.setitem(aliases, "multi-fail", lambda: ("out", "err", 7))
+    with xonsh_session.env.swap(
+        XONSH_SUBPROC_CAPTURED_PRINT_STDERR=False,
+        XONSH_SUBPROC_CMD_RAISE_ERROR=False,
+    ):
+        result = xonsh_session.execer.eval("!(multi-fail)").multi
+        assert not result
+        assert result == ("out", "err\n", 7)
+        monkeypatch.setitem(aliases, "multi-forward", lambda: result)
+        forwarded = xonsh_session.execer.eval("!(multi-forward)")
+        assert (forwarded.out, forwarded.err, forwarded.rtn) == result

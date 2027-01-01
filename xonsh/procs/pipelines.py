@@ -9,6 +9,7 @@ import subprocess
 import sys
 import threading
 import time
+from typing import Any, NamedTuple
 
 import xonsh.lib.lazyasd as xl
 import xonsh.platform as xp
@@ -106,6 +107,17 @@ def _drain_stdout(stdout):
 
 class blocking_property(property):
     """Property that may block waiting for process completion."""
+
+
+class CommandResult(NamedTuple):
+    """Captured pipeline values, truthy when the command succeeded."""
+
+    out: Any
+    err: str | None
+    rtn: int | None
+
+    def __bool__(self) -> bool:
+        return self.rtn == 0
 
 
 class CommandPipeline:
@@ -1059,6 +1071,11 @@ class CommandPipeline:
     def rtn(self):
         """Alias to return code."""
         return self.returncode
+
+    @blocking_property
+    def multi(self) -> CommandResult:
+        """Collect (out, err, rtn) for unpacking or returning from an alias."""
+        return CommandResult(self.out, self.err, self.rtn)
 
     @property
     def alias(self):
