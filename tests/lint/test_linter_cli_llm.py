@@ -130,9 +130,10 @@ def test_comment_only_no_findings():
 
 
 def test_findings_sorted_by_position():
-    src = "import os\nimport sys\n"  # two unused imports
+    # ast.walk visits the top-level import before the nested one.
+    src = "if True:\n    import os\nfrom sys import path\n"
     fs = lcli.lint_source(src)
-    assert [f.line for f in fs] == [1, 2]
+    assert [(f.line, f.col) for f in fs] == [(2, 5), (3, 1)]
     assert all(f.code == "XSH101" for f in fs)
 
 

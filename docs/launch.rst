@@ -272,7 +272,9 @@ Subcommands
   ``-c`` command, a script file, or piped stdin. Run ``xonsh check --help``.
 * ``xonsh lint`` -- lint xonsh source files for likely mistakes (env-var
   typos, bad env-var values, deprecated vars, unused imports), without
-  running them. Run ``xonsh lint --help``.
+  running them. Findings appear in source order. For unused imports,
+  the line and column point to the start of the import statement, counting
+  from 1. Run ``xonsh lint --help``.
 
 
 See also
