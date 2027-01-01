@@ -91,3 +91,43 @@ def test_ulimit_help_prints_usage(capfd):
     out, _ = capfd.readouterr()
     assert rc == 0
     assert "Usage: ulimit" in out
+
+
+@pytest.mark.parametrize(
+    "opt,limit,expected",
+    [
+        ("-s", 8 * 1024 * 1024, "8192"),  # kbytes
+        ("-f", 10 * 1024, "10"),  # blocks
+        ("-n", 1024, "1024"),  # no unit
+        ("-s", -1, "unlimited"),
+    ],
+)
+def test_ulimit_show_uses_the_reported_unit(monkeypatch, opt, limit, expected):
+    monkeypatch.setattr(ulimit.resource, "RLIM_INFINITY", -1)
+    monkeypatch.setattr(ulimit.resource, "getrlimit", lambda res: (limit, limit))
+    out = io.StringIO()
+    rc = ulimit.ulimit([opt], sys.stdin, out, sys.stderr)
+    assert rc == 0
+    assert out.getvalue().strip() == expected
+
+
+@pytest.mark.parametrize(
+    "args,expected",
+    [
+        (["-S", "-s", "16384"], (16384 * 1024, 2**30)),  # kbytes
+        (["-S", "-f", "10"], (10 * 1024, 2**30)),  # blocks
+        (["-S", "-n", "1024"], (1024, 2**30)),  # no unit
+        (["-S", "-s", "unlimited"], (-1, 2**30)),
+        (["-S", "-s", "hard"], (2**30, 2**30)),
+    ],
+)
+def test_ulimit_set_uses_the_reported_unit(monkeypatch, args, expected):
+    calls = []
+    monkeypatch.setattr(ulimit.resource, "RLIM_INFINITY", -1)
+    monkeypatch.setattr(ulimit.resource, "getrlimit", lambda res: (1024, 2**30))
+    monkeypatch.setattr(
+        ulimit.resource, "setrlimit", lambda res, limits: calls.append(limits)
+    )
+    rc = ulimit.ulimit(args, sys.stdin, io.StringIO(), sys.stderr)
+    assert rc == 0
+    assert calls == [expected]

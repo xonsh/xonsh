@@ -116,9 +116,18 @@ _UL_SOFT = 1
 _UL_HARD = 2
 _UL_BOTH = _UL_SOFT | _UL_HARD
 
+# bytes per resource unit; blocks are 1024 bytes
+_UL_UNIT_SIZES = {"kbytes": 1024, "blocks": 1024}
 
-def _ul_set(res, soft=None, hard=None, **kwargs):
+
+def _ul_set(res, soft=None, hard=None, unit="", **kwargs):
     """Set resource limit"""
+    # numeric limits are given in the resource's unit
+    factor = _UL_UNIT_SIZES.get(unit, 1)
+    if isinstance(soft, int):
+        soft *= factor
+    if isinstance(hard, int):
+        hard *= factor
     if soft == "unlimited":
         soft = resource.RLIM_INFINITY
     if hard == "unlimited":
@@ -140,7 +149,10 @@ def _ul_set(res, soft=None, hard=None, **kwargs):
 def _ul_show(res, res_type, desc, unit, opt, long=False, **kwargs):
     """Print out resource limit"""
     limit = resource.getrlimit(res)[1 if res_type == _UL_HARD else 0]
-    str_limit = "unlimited" if limit == resource.RLIM_INFINITY else str(limit)
+    if limit == resource.RLIM_INFINITY:
+        str_limit = "unlimited"
+    else:
+        str_limit = str(limit // _UL_UNIT_SIZES.get(unit, 1))
     # format line to mimic bash
     if long:
         pre = "{:21} {:>14} ".format(
@@ -291,6 +303,9 @@ LIMIT values `soft', `hard', and `unlimited' stand for the current soft limit,
 the current hard limit, and no limit, respectively. Otherwise, the current
 value of the specified resource is printed. If no option is given, then -f is
 assumed.
+
+Sizes are in 1024-byte units (the `blocks' and `kbytes' shown by `ulimit -a'),
+except -q, which is in bytes.
 """,
         file=file,
     )
