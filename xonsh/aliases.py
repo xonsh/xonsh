@@ -1629,6 +1629,35 @@ WINDOWS_CMD_ALIASES = frozenset(
 """Built-in commands of ``cmd.exe`` that xonsh borrows on Windows."""
 
 
+def cmd_builtin_command_line(cmd):
+    """Return the command line for ``cmd.exe /c <builtin> args``, else ``None``.
+
+    ``subprocess.list2cmdline`` quotes for ``CommandLineToArgvW``, but cmd.exe
+    parses its command line itself: ``& | < > ^`` outside quotes run commands,
+    redirect or escape, file commands also split arguments at ``, ; =`` and
+    read ``""`` as the current directory.
+    """
+    cmd = [os.fsdecode(c) for c in cmd]
+    if (
+        len(cmd) < 3
+        or pathlib.PureWindowsPath(cmd[0]).name.lower() != "cmd.exe"
+        or cmd[1].lower() != "/c"
+        or cmd[2].lower() not in WINDOWS_CMD_ALIASES
+    ):
+        return None
+    exe, switch, name, *args = cmd
+    if name.lower() == "echo":
+        # echo prints the rest of its line as is, so escape instead of quoting.
+        args = [re.sub(r'([\^&|<>()"])', r"^\1", a) for a in args]
+    else:
+        # File names cannot contain '"' and cmd.exe strips it from them.
+        args = [a.replace('"', "") for a in args]
+        if "" in args:
+            raise XonshError(f"{name}: empty argument would mean the current directory")
+        args = [f'"{a}"' if any(c in a for c in " \t,;=&|<>()^") else a for a in args]
+    return " ".join([argvquote(exe), switch, name, *args])
+
+
 def win_sudo(args):
     """Run a command with Windows UAC elevation.
 

@@ -668,6 +668,10 @@ class SubprocSpec:
                 if cmd0 and not _has_path_component(cmd0):
                     if any(is_file(n) for n in get_possible_names(cmd0)):
                         raise FileNotFoundError(cmd0)
+            if xp.ON_WINDOWS and self.alias is not None:
+                from xonsh.aliases import cmd_builtin_command_line
+
+                cmd = cmd_builtin_command_line(cmd) or cmd
             p = self.cls(cmd, bufsize=bufsize, **kwargs)
         except PermissionError as ex:
             e = "xonsh: subprocess mode: permission denied: {0}"
