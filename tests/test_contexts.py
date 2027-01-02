@@ -232,6 +232,35 @@ def test_block_func_trailing_comment(xonsh_execer_exec):
     block_checks_func("rtn", glbs, body, FUNC_OBSG, FUNC_OBSL)
 
 
+def test_block_func_comment_after_block(xonsh_execer_exec):
+    """A comment at the indentation of the ``with!`` is not part of the block."""
+    body = "        if x:\n            x += 42\n"
+    after = "    # I am after the block\n"
+    s = FUNC_WITH.format(body=body + after)
+    glbs = {"Block": Block}
+    xonsh_execer_exec(s, glbs=glbs, locs=None)
+    block_checks_func("rtn", glbs, body, FUNC_OBSG, FUNC_OBSL)
+
+
+def test_block_func_comments_inside_and_after_block(xonsh_execer_exec):
+    """Only the comments at the indentation of the block body are kept."""
+    body = "        x += 42\n        # inside\n"
+    after = "\n    # outside\n\n# outside too\n"
+    s = FUNC_WITH.format(body=body + after)
+    glbs = {"Block": Block}
+    xonsh_execer_exec(s, glbs=glbs, locs=None)
+    block_checks_func("rtn", glbs, body, FUNC_OBSG, FUNC_OBSL)
+
+
+def test_block_func_string_ending_like_a_comment(xonsh_execer_exec):
+    """The last line of a string is part of the block, even if it starts with #."""
+    body = '        x = """\n    # not a comment"""\n'
+    s = FUNC_WITH.format(body=body)
+    glbs = {"Block": Block}
+    xonsh_execer_exec(s, glbs=glbs, locs=None)
+    block_checks_func("rtn", glbs, body, FUNC_OBSG, FUNC_OBSL)
+
+
 def test_blockfunc__trailing_line_continuation(xonsh_execer_exec):
     body = "        x += \\\n             42\n"
     s = FUNC_WITH.format(body=body)
