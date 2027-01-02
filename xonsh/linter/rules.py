@@ -70,7 +70,7 @@ def _env_var_name(node):
     return None
 
 
-def _pos(node):
+def _pos(node: ast.AST) -> tuple[int, int]:
     return getattr(node, "lineno", 0), getattr(node, "col_offset", 0) + 1
 
 
