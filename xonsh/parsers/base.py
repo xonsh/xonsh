@@ -2124,22 +2124,22 @@ class BaseParser:
         beg = (beg_line, 0)
         end = (p5.lineno, p5.lexpos)
         s = self._source_slice(beg, end)
-        # Exclude trailing unindented comments (and surrounding blank
-        # lines) that belong to subsequent code, not to this block.
-        # Only strip if there are actual unindented comments at the tail;
+        # Exclude trailing comments indented less than the block body (and
+        # surrounding blank lines) that belong to subsequent code, not to
+        # this block.  Only strip if there are actual outer comments;
         # trailing blank lines alone are kept (they may be part of the block).
+        first_line = self.lines[p3.lineno - 1]
+        body_indent = len(first_line) - len(first_line.lstrip())
+
+        def is_outer_comment(ln):
+            text = ln.lstrip()
+            return text.startswith("#") and len(ln) - len(text) < body_indent
+
         slines = s.splitlines(keepends=True)
-        has_unindented_comment = any(
-            ln.strip().startswith("#") and not ln[0].isspace()
-            for ln in reversed(slines)
-            if ln.strip()
-        )
-        if has_unindented_comment:
-            while slines:
-                stripped = slines[-1].strip()
-                if stripped == "" or (
-                    stripped.startswith("#") and not slines[-1][0].isspace()
-                ):
+        ncode = p[4] - beg_line + 1  # up to the last line that has a token
+        if any(is_outer_comment(ln) for ln in slines[ncode:]):
+            while len(slines) > ncode:
+                if slines[-1].strip() == "" or is_outer_comment(slines[-1]):
                     slines.pop()
                 else:
                     break
@@ -2167,29 +2167,31 @@ class BaseParser:
 
     def p_nodedent_base(self, p):
         # see above attachment function
-        pass
+        # the nodedent rules pass on the line number of their last token
+        p[0] = p.lineno(1)
 
     def p_nodedent_any(self, p):
         """nodedent : INDENT any_dedent_toks DEDENT"""
-        pass
+        p[0] = p[2]
 
     def p_nodedent_many(self, p):
         """nodedent : nodedent nodedent"""
-        pass
+        p[0] = p[2]
 
     def p_any_dedent_tok(self, p):
         """
         any_dedent_tok : nodedent
                        | DEDENT
         """
-        pass
+        # a DEDENT is already on the line of the next code
+        p[0] = 0 if p.slice[1].type == "DEDENT" else p[1]
 
     def p_any_dedent_toks(self, p):
         """
         any_dedent_toks : any_dedent_tok
                         | any_dedent_toks any_dedent_tok
         """
-        pass
+        p[0] = max(p[1:])
 
     def _attach_nonewline_base_rules(self):
         toks = set(self.tokens)
