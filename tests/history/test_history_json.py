@@ -203,6 +203,22 @@ def test_show_cmd_numerate(inp, commands, offset, hist, xession, capsys):
     assert out.rstrip() == exp
 
 
+def test_all_items_session_order(hist, xession):
+    """Include both flushed and buffered commands from the current session."""
+    xession.env["HISTCONTROL"] = set()
+    previous = JsonHistory(gc=False)
+    previous.append({"inp": "first", "rtn": 0, "ts": (1, 2)})
+    previous.append({"inp": "second", "rtn": 0, "ts": (3, 4)})
+    flush_and_wait(previous)
+    hist.append({"inp": "flushed", "rtn": 0, "ts": (5, 6)})
+    flush_and_wait(hist)
+    hist.append({"inp": "buffered", "rtn": 0, "ts": (7, 8)})
+
+    expected = ["first", "second", "flushed", "buffered"]
+    assert [c["inp"] for c in hist.all_items()] == expected
+    assert [c["inp"] for c in hist.all_items(newest_first=True)] == expected[::-1]
+
+
 def test_history_diff(tmpdir, xession, monkeypatch, capsys):
     files = [tmpdir / f"xonsh-HISTORY-TEST-{idx}.json" for idx in range(2)]
     for file in files:
