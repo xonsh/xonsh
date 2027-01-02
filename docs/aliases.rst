@@ -377,9 +377,16 @@ Source Aliases
 
 ``source``
 --------------------
-Executes the contents of the provided files in the current context. This, of course,
-only works on xonsh and Python files (``*.xsh``, ``*.py``). Use ``-e`` to ignore
-extension.
+Executes the contents of the provided files in the current context. Xonsh and
+Python file extensions (``*.xsh``, ``*.py``, ``*.xonshrc``) and the exact
+filenames ``.xsh``, ``.py``, ``.xonshrc`` select native sourcing.
+For other files without an extension (including hidden files), a recognized
+Xonsh shebang (including ``python -m xonsh``) selects native sourcing, and
+recognized POSIX shell shebangs select the corresponding ``source-foreign``
+behavior. The shebang identifies the language only; the declared interpreter
+path and options are not used to launch a process. Other extensionless files
+with no recognized shebang still require ``-e`` for native sourcing.
+Use ``-e`` to source a file as Xonsh regardless of its extension or shebang.
 
 
 ``source-foreign``
